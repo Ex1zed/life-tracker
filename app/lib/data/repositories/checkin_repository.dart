@@ -25,6 +25,15 @@ class CheckinRepository {
     return query.watch();
   }
 
+  /// Check-ins from [date] ("YYYY-MM-DD") onwards, oldest first.
+  /// "YYYY-MM-DD" strings sort like dates, so a text comparison is enough.
+  Stream<List<DailyCheckin>> watchSince(String date) {
+    final query = _db.select(_db.dailyCheckins)
+      ..where((t) => t.deletedAt.isNull() & t.date.isBiggerOrEqualValue(date))
+      ..orderBy([(t) => OrderingTerm.asc(t.date)]);
+    return query.watch();
+  }
+
   /// Check-in for a given date ("YYYY-MM-DD"), or null if there is none.
   Future<DailyCheckin?> getForDate(String date) {
     final query = _db.select(_db.dailyCheckins)

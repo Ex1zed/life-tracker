@@ -8,6 +8,7 @@ import 'package:life_tracker/data/providers.dart';
 import 'package:life_tracker/data/remote/token_storage.dart';
 import 'package:life_tracker/data/sync/sync_service.dart';
 import 'package:life_tracker/features/checkin/checkin_providers.dart';
+import 'package:life_tracker/features/dashboard/dashboard_providers.dart';
 import 'package:life_tracker/features/settings/settings_providers.dart';
 import 'package:life_tracker/main.dart';
 
@@ -50,6 +51,9 @@ void main() {
           recentCheckinsProvider.overrideWith(
             (ref) => Stream.value(const <DailyCheckin>[]),
           ),
+          dashboardCheckinsProvider.overrideWith(
+            (ref) => Stream.value(const <DailyCheckin>[]),
+          ),
           settingsProvider.overrideWith((ref) => const Stream.empty()),
         ],
         child: const LifeTrackerApp(),
@@ -61,7 +65,7 @@ void main() {
 
     expect(find.text('Сегодня'), findsWidgets);
     expect(find.text('Сон'), findsOneWidget);
-    expect(find.text('Дашборд'), findsOneWidget);
+    expect(find.text('Дашборд'), findsWidgets); // tab label + screen title
     expect(find.text('Инсайты'), findsOneWidget);
   });
 
