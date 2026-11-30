@@ -13,6 +13,10 @@ services:
       - "127.0.0.1:${MYSQL_PORT}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
+    tmpfs:
+      # Socket and lock files live in memory, so a hard stop (Mac asleep,
+      # Docker quit) can't leave a stale lock that blocks the next start.
+      - /var/run/mysqld
 
 volumes:
   mysql_data:
