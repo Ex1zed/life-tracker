@@ -7,13 +7,34 @@ final authControllerProvider =
     AsyncNotifierProvider<AuthController, bool>(AuthController.new);
 
 class AuthController extends AsyncNotifier<bool> {
-  /// Runs once at startup: signed in if a token is stored.
+  /// sync_state key: which account the local data belongs to.
+  static const ownerKey = 'owner_user_id';
+
+  /// Runs at startup: signed in if a token is stored.
+  /// Also starts listening for "token rejected" from the HTTP layer.
   @override
-  Future<bool> build() => ref.watch(authRepositoryProvider).isSignedIn();
+  Future<bool> build() async {
+    final subscription = ref
+        .watch(sessionEventsProvider)
+        .expired
+        .listen((_) => _onSessionExpired());
+    ref.onDispose(subscription.cancel);
+    return ref.watch(authRepositoryProvider).isSignedIn();
+  }
 
   /// Throws AuthException on failure; the login screen shows the message.
   Future<void> verifyCode(String email, String code) async {
-    await ref.read(authRepositoryProvider).verifyCode(email, code);
+    final auth = ref.read(authRepositoryProvider);
+    await auth.verifyCode(email, code);
+    try {
+      final me = await auth.fetchMe();
+      await _claimLocalData(me.id);
+    } catch (_) {
+      // Token saved but we don't know whose it is: half signed-in is
+      // worse than not signed in, so drop the token and report the error.
+      await auth.signOut();
+      rethrow;
+    }
     state = const AsyncData(true);
   }
 
@@ -23,6 +44,25 @@ class AuthController extends AsyncNotifier<bool> {
     await ref.read(authRepositoryProvider).signOut();
     await ref.read(reminderSchedulerProvider).cancelAll();
     await ref.read(appDatabaseProvider).clearAllData();
+    state = const AsyncData(false);
+  }
+
+  /// Local data belongs to one account. The same account signing in again
+  /// keeps it (unsent check-ins go up on the next sync); another account
+  /// starts from a clean database.
+  Future<void> _claimLocalData(String userId) async {
+    final db = ref.read(appDatabaseProvider);
+    final owner = await db.readSyncValue(ownerKey);
+    if (owner != null && owner != userId) {
+      await db.clearAllData(); // also removes the old owner and sync cursor
+    }
+    await db.writeSyncValue(ownerKey, userId);
+  }
+
+  /// Token rejected: back to the login screen, local data stays.
+  Future<void> _onSessionExpired() async {
+    if (state.value != true) return; // already signed out
+    await ref.read(authRepositoryProvider).signOut();
     state = const AsyncData(false);
   }
 }

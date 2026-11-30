@@ -11,6 +11,14 @@ class AuthGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Signed out from anywhere (e.g. the session expired while Settings
+    // was open): close pushed screens, so the login screen is on top.
+    ref.listen(authControllerProvider, (previous, next) {
+      if (previous?.value == true && next.value == false) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    });
+
     final auth = ref.watch(authControllerProvider);
     return auth.when(
       data: (signedIn) => signedIn ? const AppShell() : const LoginScreen(),

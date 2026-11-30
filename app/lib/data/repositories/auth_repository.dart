@@ -37,12 +37,17 @@ class AuthRepository {
     await _tokens.write(response.data!['access_token'] as String);
   }
 
-  /// Email of the signed-in user, from GET /me.
-  Future<String?> fetchMyEmail() async {
+  /// The signed-in user from GET /me. A record: two named values,
+  /// no separate class needed for something this small.
+  Future<({String id, String? email})> fetchMe() async {
     final response =
         await _guard(() => _dio.get<Map<String, dynamic>>('/me'));
-    return response.data!['email'] as String?;
+    final data = response.data!;
+    return (id: data['id'] as String, email: data['email'] as String?);
   }
+
+  /// Email of the signed-in user (for the settings screen).
+  Future<String?> fetchMyEmail() async => (await fetchMe()).email;
 
   Future<void> signOut() => _tokens.delete();
 
