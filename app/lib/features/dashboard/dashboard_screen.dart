@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../data/local/app_database.dart';
 import 'dashboard_providers.dart';
 import 'dashboard_stats.dart';
+import 'trend_chart.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -19,9 +20,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    final now = DateTime.now();
     final checkins =
         ref.watch(dashboardCheckinsProvider).value ?? const <DailyCheckin>[];
-    final stats = computeStats(checkins, _period, DateTime.now());
+    final stats = computeStats(checkins, _period, now);
 
     return Scaffold(
       body: SafeArea(
@@ -90,6 +92,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 style: TextStyle(fontSize: 12, color: colors.muted),
               ),
             ),
+            const SizedBox(height: 14),
+            TrendChart(checkins: stats.checkins, period: _period, today: now),
             const SizedBox(height: 14),
             Row(
               children: [
