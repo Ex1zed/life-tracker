@@ -52,6 +52,12 @@ class SettingsRepository {
     return _update(SettingsCompanion(eveningReminder: Value(minutes)));
   }
 
+  /// Morning sleep rating reminder time; null turns the reminder off.
+  Future<void> setMorningReminder(int? minutes) {
+    if (minutes != null) _checkMinutes(minutes);
+    return _update(SettingsCompanion(morningReminder: Value(minutes)));
+  }
+
   /// Applies [changes] and marks the row for the next sync.
   Future<void> _update(SettingsCompanion changes) async {
     final current = await get();

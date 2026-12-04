@@ -23,6 +23,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   static const _defaultEveningReminder = 21 * 60;
+  static const _defaultMorningReminder = 9 * 60;
 
   /// Shows a 24-hour time picker; returns minutes since midnight or null.
   Future<int?> _pickTime(int minutes) async {
@@ -53,6 +54,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _toggleEvening(bool on) => ref
       .read(settingsRepositoryProvider)
       .setEveningReminder(on ? _defaultEveningReminder : null);
+
+  Future<void> _changeMorningTime(UserSettings s) async {
+    final minutes =
+        await _pickTime(s.morningReminder ?? _defaultMorningReminder);
+    if (minutes == null || !mounted) return;
+    await ref.read(settingsRepositoryProvider).setMorningReminder(minutes);
+  }
+
+  Future<void> _toggleMorning(bool on) => ref
+      .read(settingsRepositoryProvider)
+      .setMorningReminder(on ? _defaultMorningReminder : null);
 
   Future<void> _confirmSignOut() async {
     final confirmed = await _ask(
@@ -119,6 +131,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           // Wind-down starts this many minutes before bedtime (wraps midnight).
           final windDownStart = (s.bedtime - s.windDownMinutes) % (24 * 60);
           final evening = s.eveningReminder;
+          final morning = s.morningReminder;
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
@@ -190,6 +203,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
+                    SwitchListTile(
+                      secondary: const Icon(Icons.wb_sunny_outlined),
+                      title: const Text('Оценка сна утром'),
+                      subtitle: Text(
+                        morning == null
+                            ? 'Выключено'
+                            : 'Каждый день в ${formatMinutes(morning)}',
+                      ),
+                      value: morning != null,
+                      onChanged: _toggleMorning,
+                    ),
+                    if (morning != null) ...[
+                      const Divider(indent: 16, endIndent: 16),
+                      ListTile(
+                        leading: const SizedBox(width: 24),
+                        title: const Text('Время оценки сна'),
+                        trailing: Text(
+                          formatMinutes(morning),
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        onTap: () => _changeMorningTime(s),
+                      ),
+                    ],
+                    const Divider(indent: 16, endIndent: 16),
                     SwitchListTile(
                       secondary: const Icon(Icons.notifications_outlined),
                       title: const Text('Вечерний чек-ин'),

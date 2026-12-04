@@ -21,10 +21,13 @@ class _NoSync implements SyncService {
 /// Reminders that do nothing: widget tests have no notification system.
 class _NoReminders implements ReminderScheduler {
   @override
-  Stream<void> get taps => const Stream.empty();
+  Stream<ReminderDestination> get taps => const Stream.empty();
 
   @override
   Future<void> scheduleEveningCheckin(int? minutes) async {}
+
+  @override
+  Future<void> scheduleMorningSleepRating(int? minutes) async {}
 
   @override
   Future<void> cancelAll() async {}

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/providers.dart';
+import '../data/notifications/reminder_scheduler.dart';
 import '../features/checkin/checkin_screen.dart';
 import '../features/dashboard/dashboard_screen.dart';
 import '../features/insights/insights_screen.dart';
@@ -21,7 +22,7 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   int _selectedIndex = 0;
   late final AppLifecycleListener _lifecycle;
-  late final StreamSubscription<void> _notificationTaps;
+  late final StreamSubscription<ReminderDestination> _notificationTaps;
 
   // Order must match the destinations below.
   static const _screens = <Widget>[
@@ -38,8 +39,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     // The app came back from the background: catch up with the server.
     _lifecycle = AppLifecycleListener(onResume: _sync);
     _keepRemindersScheduled();
-    _notificationTaps =
-        ref.read(reminderSchedulerProvider).taps.listen((_) => _openToday());
+    _notificationTaps = ref
+        .read(reminderSchedulerProvider)
+        .taps
+        .listen(_openReminderDestination);
   }
 
   /// Fire and forget: the UI never waits for sync.
@@ -55,13 +58,19 @@ class _AppShellState extends ConsumerState<AppShell> {
       (_, minutes) => unawaited(scheduler.scheduleEveningCheckin(minutes)),
       fireImmediately: true,
     );
+    ref.listenManual<int?>(
+      settingsProvider.select((s) => s.value?.morningReminder),
+      (_, minutes) => unawaited(scheduler.scheduleMorningSleepRating(minutes)),
+      fireImmediately: true,
+    );
   }
 
-  /// A reminder was tapped: close pushed screens and show today's check-in.
-  void _openToday() {
+  /// A reminder was tapped: close pushed screens and open its tab.
+  void _openReminderDestination(ReminderDestination destination) {
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
-    setState(() => _selectedIndex = 0);
+    setState(() => _selectedIndex =
+        destination == ReminderDestination.sleep ? 1 : 0);
   }
 
   @override

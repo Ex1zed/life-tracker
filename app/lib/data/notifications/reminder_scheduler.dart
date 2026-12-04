@@ -9,15 +9,20 @@ import 'package:timezone/timezone.dart' as tz;
 /// Interface, so widget tests can swap in a fake (like TokenStorage).
 abstract interface class ReminderScheduler {
   /// Fires when the user taps one of our notifications.
-  Stream<void> get taps;
+  Stream<ReminderDestination> get taps;
 
   /// Daily "how was your day" reminder at [minutes] since local midnight.
   /// Null turns it off. Calling again replaces the previous schedule.
   Future<void> scheduleEveningCheckin(int? minutes);
 
+  /// Daily reminder to rate last night's sleep. Null turns it off.
+  Future<void> scheduleMorningSleepRating(int? minutes);
+
   /// Removes all planned reminders (on sign-out).
   Future<void> cancelAll();
 }
+
+enum ReminderDestination { today, sleep }
 
 /// The next moment at [minutes] since midnight that is strictly after [now].
 tz.TZDateTime nextInstanceOf(int minutes, tz.TZDateTime now) {
@@ -35,14 +40,15 @@ tz.TZDateTime nextInstanceOf(int minutes, tz.TZDateTime now) {
 /// Real implementation on top of flutter_local_notifications.
 class LocalReminderScheduler implements ReminderScheduler {
   final _plugin = FlutterLocalNotificationsPlugin();
-  final _taps = StreamController<void>.broadcast();
+  final _taps = StreamController<ReminderDestination>.broadcast();
   Future<void>? _ready;
 
   /// Each kind of reminder has its own fixed id, so rescheduling replaces it.
   static const _eveningCheckinId = 1;
+  static const _morningSleepRatingId = 2;
 
   @override
-  Stream<void> get taps => _taps.stream;
+  Stream<ReminderDestination> get taps => _taps.stream;
 
   /// Initializes once, on first use; later calls reuse the same Future.
   Future<void> _ensureReady() => _ready ??= _init();
@@ -67,7 +73,11 @@ class LocalReminderScheduler implements ReminderScheduler {
         ),
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       ),
-      onDidReceiveNotificationResponse: (_) => _taps.add(null),
+      onDidReceiveNotificationResponse: (response) => _taps.add(
+        response.payload == 'sleep'
+            ? ReminderDestination.sleep
+            : ReminderDestination.today,
+      ),
     );
   }
 
@@ -95,6 +105,33 @@ class LocalReminderScheduler implements ReminderScheduler {
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       // Repeat every day at the same time of day.
       matchDateTimeComponents: DateTimeComponents.time,
+      payload: 'today',
+    );
+  }
+
+  @override
+  Future<void> scheduleMorningSleepRating(int? minutes) async {
+    await _ensureReady();
+    await _plugin.cancel(id: _morningSleepRatingId);
+    if (minutes == null) return;
+
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin>()
+        ?.requestPermissions(alert: true, badge: true, sound: true);
+
+    await _plugin.zonedSchedule(
+      id: _morningSleepRatingId,
+      title: 'Как ты спал?',
+      body: 'Оцени качество сна от 1 до 10.',
+      scheduledDate: nextInstanceOf(minutes, tz.TZDateTime.now(tz.local)),
+      notificationDetails: const NotificationDetails(
+        iOS: DarwinNotificationDetails(),
+        android: AndroidNotificationDetails('reminders', 'Напоминания'),
+      ),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      matchDateTimeComponents: DateTimeComponents.time,
+      payload: 'sleep',
     );
   }
 
