@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/tables.dart';
 import '../../data/providers.dart';
+import '../../data/health/health_sleep_service.dart';
 import '../checkin/score_row.dart';
 import 'sleep_providers.dart';
 
@@ -41,6 +42,12 @@ class SleepScreen extends ConsumerWidget {
               onPressed: () => _addSleepEntry(context, ref),
               icon: const Icon(Icons.add),
               label: const Text('Добавить сон вручную'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => _importFromAppleHealth(context, ref),
+              icon: const Icon(Icons.favorite_outline),
+              label: const Text('Импортировать из Apple Health'),
             ),
             const SizedBox(height: 16),
             entries.when(
@@ -101,6 +108,32 @@ class SleepScreen extends ConsumerWidget {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Не удалось сохранить: $error')));
+    }
+  }
+
+  Future<void> _importFromAppleHealth(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    try {
+      final result = await ref
+          .read(healthSleepServiceProvider)
+          .importLatestSleep();
+      if (!context.mounted) return;
+      final message = switch (result) {
+        HealthSleepImportResult.imported => 'Последняя ночь импортирована',
+        HealthSleepImportResult.alreadyImported =>
+          'Последняя ночь уже есть в дневнике',
+        HealthSleepImportResult.noData =>
+          'Не нашёл записей за последние 30 дней. Проверь доступ к данным сна.',
+      };
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось импортировать сон: $error')),
+      );
     }
   }
 

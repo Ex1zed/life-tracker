@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/config.dart';
+import 'health/health_sleep_service.dart';
 import 'local/app_database.dart';
 import 'local/app_preferences.dart';
 import 'notifications/reminder_scheduler.dart';
@@ -36,6 +37,10 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
 
 final sleepRepositoryProvider = Provider<SleepRepository>(
   (ref) => SleepRepository(ref.watch(appDatabaseProvider)),
+);
+
+final healthSleepServiceProvider = Provider<HealthSleepService>(
+  (ref) => HealthSleepService(ref.watch(sleepRepositoryProvider)),
 );
 
 /// Local notifications; replaced by a fake in widget tests.

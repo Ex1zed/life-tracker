@@ -66,6 +66,47 @@ class SleepRepository {
         );
   }
 
+  /// Stores a HealthKit interval once, even if the user imports it again.
+  Future<bool> importHealthEntry({
+    required DateTime sleepStart,
+    required DateTime sleepEnd,
+  }) async {
+    if (!sleepEnd.isAfter(sleepStart)) {
+      throw ArgumentError.value(
+        sleepEnd,
+        'sleepEnd',
+        'Sleep end must be later than sleep start.',
+      );
+    }
+    final startUtc = sleepStart.toUtc();
+    final endUtc = sleepEnd.toUtc();
+    return _db.transaction(() async {
+      final existing = await (_db.select(_db.sleepEntries)..where(
+            (entry) =>
+                entry.source.equals(SleepSource.health) &
+                entry.sleepStart.equals(startUtc) &
+                entry.sleepEnd.equals(endUtc) &
+                entry.deletedAt.isNull(),
+          ))
+          .getSingleOrNull();
+      if (existing != null) return false;
+
+      final now = _now().toUtc();
+      await _db.into(_db.sleepEntries).insert(
+            SleepEntriesCompanion.insert(
+              id: _uuid.v4(),
+              createdAt: now,
+              updatedAt: now,
+              sleepStart: startUtc,
+              sleepEnd: endUtc,
+              source: SleepSource.health,
+              needsSync: const Value(true),
+            ),
+          );
+      return true;
+    });
+  }
+
   /// Adds or changes the morning rating and marks the row for later sync.
   Future<void> saveQuality({required String id, required int quality}) async {
     if (quality < 1 || quality > 10) {
