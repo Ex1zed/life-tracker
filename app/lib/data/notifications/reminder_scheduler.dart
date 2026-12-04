@@ -18,6 +18,9 @@ abstract interface class ReminderScheduler {
   /// Daily reminder to rate last night's sleep. Null turns it off.
   Future<void> scheduleMorningSleepRating(int? minutes);
 
+  /// Daily reminder [windDownMinutes] before [bedtimeMinutes].
+  Future<void> scheduleWindDown(int? bedtimeMinutes, int? windDownMinutes);
+
   /// Removes all planned reminders (on sign-out).
   Future<void> cancelAll();
 }
@@ -28,13 +31,25 @@ enum ReminderDestination { today, sleep }
 tz.TZDateTime nextInstanceOf(int minutes, tz.TZDateTime now) {
   final hour = minutes ~/ 60;
   final minute = minutes % 60;
-  final today =
-      tz.TZDateTime(now.location, now.year, now.month, now.day, hour, minute);
+  final today = tz.TZDateTime(
+    now.location,
+    now.year,
+    now.month,
+    now.day,
+    hour,
+    minute,
+  );
   if (today.isAfter(now)) return today;
   // day + 1 instead of add(Duration(days: 1)): stays correct across DST
   // changes, and day 31 + 1 rolls over to the next month by itself.
   return tz.TZDateTime(
-      now.location, now.year, now.month, now.day + 1, hour, minute);
+    now.location,
+    now.year,
+    now.month,
+    now.day + 1,
+    hour,
+    minute,
+  );
 }
 
 /// Real implementation on top of flutter_local_notifications.
@@ -46,6 +61,7 @@ class LocalReminderScheduler implements ReminderScheduler {
   /// Each kind of reminder has its own fixed id, so rescheduling replaces it.
   static const _eveningCheckinId = 1;
   static const _morningSleepRatingId = 2;
+  static const _windDownId = 3;
 
   @override
   Stream<ReminderDestination> get taps => _taps.stream;
@@ -90,7 +106,8 @@ class LocalReminderScheduler implements ReminderScheduler {
     // iOS shows the system prompt only once; afterwards this just returns.
     await _plugin
         .resolvePlatformSpecificImplementation<
-            IOSFlutterLocalNotificationsPlugin>()
+          IOSFlutterLocalNotificationsPlugin
+        >()
         ?.requestPermissions(alert: true, badge: true, sound: true);
 
     await _plugin.zonedSchedule(
@@ -117,7 +134,8 @@ class LocalReminderScheduler implements ReminderScheduler {
 
     await _plugin
         .resolvePlatformSpecificImplementation<
-            IOSFlutterLocalNotificationsPlugin>()
+          IOSFlutterLocalNotificationsPlugin
+        >()
         ?.requestPermissions(alert: true, badge: true, sound: true);
 
     await _plugin.zonedSchedule(
@@ -125,6 +143,40 @@ class LocalReminderScheduler implements ReminderScheduler {
       title: 'Как ты спал?',
       body: 'Оцени качество сна от 1 до 10.',
       scheduledDate: nextInstanceOf(minutes, tz.TZDateTime.now(tz.local)),
+      notificationDetails: const NotificationDetails(
+        iOS: DarwinNotificationDetails(),
+        android: AndroidNotificationDetails('reminders', 'Напоминания'),
+      ),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      matchDateTimeComponents: DateTimeComponents.time,
+      payload: 'sleep',
+    );
+  }
+
+  @override
+  Future<void> scheduleWindDown(
+    int? bedtimeMinutes,
+    int? windDownMinutes,
+  ) async {
+    await _ensureReady();
+    await _plugin.cancel(id: _windDownId);
+    if (bedtimeMinutes == null || windDownMinutes == null) return;
+
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >()
+        ?.requestPermissions(alert: true, badge: true, sound: true);
+
+    final reminderMinutes = (bedtimeMinutes - windDownMinutes) % (24 * 60);
+    await _plugin.zonedSchedule(
+      id: _windDownId,
+      title: 'Пора готовиться ко сну',
+      body: 'Начни вечернее замедление и подготовься к отдыху.',
+      scheduledDate: nextInstanceOf(
+        reminderMinutes,
+        tz.TZDateTime.now(tz.local),
+      ),
       notificationDetails: const NotificationDetails(
         iOS: DarwinNotificationDetails(),
         android: AndroidNotificationDetails('reminders', 'Напоминания'),

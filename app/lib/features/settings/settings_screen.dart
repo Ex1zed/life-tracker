@@ -44,9 +44,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(settingsRepositoryProvider).setBedtime(minutes);
   }
 
+  Future<void> _changeWindDown(UserSettings s) async {
+    final minutes = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Подготовка ко сну'),
+        children: [
+          for (final option in [30, 60, 90, 120, 180])
+            RadioListTile<int>(
+              value: option,
+              groupValue: s.windDownMinutes,
+              title: Text(_formatDuration(option)),
+              onChanged: (value) => Navigator.pop(context, value),
+            ),
+        ],
+      ),
+    );
+    if (minutes == null || !mounted) return;
+    await ref.read(settingsRepositoryProvider).setWindDownMinutes(minutes);
+  }
+
+  static String _formatDuration(int minutes) =>
+      minutes % 60 == 0 ? '${minutes ~/ 60} ч' : '$minutes мин';
+
   Future<void> _changeEveningTime(UserSettings s) async {
-    final minutes =
-        await _pickTime(s.eveningReminder ?? _defaultEveningReminder);
+    final minutes = await _pickTime(
+      s.eveningReminder ?? _defaultEveningReminder,
+    );
     if (minutes == null || !mounted) return;
     await ref.read(settingsRepositoryProvider).setEveningReminder(minutes);
   }
@@ -56,8 +80,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       .setEveningReminder(on ? _defaultEveningReminder : null);
 
   Future<void> _changeMorningTime(UserSettings s) async {
-    final minutes =
-        await _pickTime(s.morningReminder ?? _defaultMorningReminder);
+    final minutes = await _pickTime(
+      s.morningReminder ?? _defaultMorningReminder,
+    );
     if (minutes == null || !mounted) return;
     await ref.read(settingsRepositoryProvider).setMorningReminder(minutes);
   }
@@ -81,7 +106,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (unsent.isNotEmpty) {
       final force = await _ask(
         title: 'Не всё отправлено',
-        text: 'Нет связи с сервером. Неотправленные записи '
+        text:
+            'Нет связи с сервером. Неотправленные записи '
             '(${unsent.length}) будут потеряны. Выйти всё равно?',
       );
       if (force != true || !mounted) return;
@@ -185,17 +211,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const _SectionHeader('Сон'),
               Card(
                 clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  leading: const Icon(Icons.bedtime_outlined),
-                  title: const Text('Время отбоя'),
-                  subtitle: Text(
-                    'Подготовка ко сну — с ${formatMinutes(windDownStart)}',
-                  ),
-                  trailing: Text(
-                    formatMinutes(s.bedtime),
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  onTap: () => _changeBedtime(s),
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.bedtime_outlined),
+                      title: const Text('Время отбоя'),
+                      subtitle: Text(
+                        'Подготовка ко сну — с ${formatMinutes(windDownStart)}',
+                      ),
+                      trailing: Text(
+                        formatMinutes(s.bedtime),
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      onTap: () => _changeBedtime(s),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
+                    ListTile(
+                      leading: const SizedBox(width: 24),
+                      title: const Text('Длительность подготовки'),
+                      trailing: Text(
+                        _formatDuration(s.windDownMinutes),
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      onTap: () => _changeWindDown(s),
+                    ),
+                  ],
                 ),
               ),
               const _SectionHeader('Напоминания'),

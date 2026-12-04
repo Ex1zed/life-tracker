@@ -63,14 +63,23 @@ class _AppShellState extends ConsumerState<AppShell> {
       (_, minutes) => unawaited(scheduler.scheduleMorningSleepRating(minutes)),
       fireImmediately: true,
     );
+    ref.listenManual<(int, int)?>(
+      settingsProvider.select((s) {
+        final value = s.value;
+        return value == null ? null : (value.bedtime, value.windDownMinutes);
+      }),
+      (_, times) => unawaited(scheduler.scheduleWindDown(times?.$1, times?.$2)),
+      fireImmediately: true,
+    );
   }
 
   /// A reminder was tapped: close pushed screens and open its tab.
   void _openReminderDestination(ReminderDestination destination) {
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
-    setState(() => _selectedIndex =
-        destination == ReminderDestination.sleep ? 1 : 0);
+    setState(
+      () => _selectedIndex = destination == ReminderDestination.sleep ? 1 : 0,
+    );
   }
 
   @override

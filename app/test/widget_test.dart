@@ -30,6 +30,12 @@ class _NoReminders implements ReminderScheduler {
   Future<void> scheduleMorningSleepRating(int? minutes) async {}
 
   @override
+  Future<void> scheduleWindDown(
+    int? bedtimeMinutes,
+    int? windDownMinutes,
+  ) async {}
+
+  @override
   Future<void> cancelAll() async {}
 }
 
@@ -41,26 +47,26 @@ void main() {
 
   /// The real app with a memory DB, a memory token store and no network.
   ProviderScope app({String? token}) => ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          appPreferencesProvider.overrideWithValue(InMemoryAppPreferences()),
-          tokenStorageProvider.overrideWithValue(
-            InMemoryTokenStorage()..token = token,
-          ),
-          syncServiceProvider.overrideWithValue(_NoSync()),
-          reminderSchedulerProvider.overrideWithValue(_NoReminders()),
-          // Drift watch() streams leave timers behind in widget tests,
-          // so streams are replaced with simple ones.
-          recentCheckinsProvider.overrideWith(
-            (ref) => Stream.value(const <DailyCheckin>[]),
-          ),
-          dashboardCheckinsProvider.overrideWith(
-            (ref) => Stream.value(const <DailyCheckin>[]),
-          ),
-          settingsProvider.overrideWith((ref) => const Stream.empty()),
-        ],
-        child: const LifeTrackerApp(),
-      );
+    overrides: [
+      appDatabaseProvider.overrideWithValue(db),
+      appPreferencesProvider.overrideWithValue(InMemoryAppPreferences()),
+      tokenStorageProvider.overrideWithValue(
+        InMemoryTokenStorage()..token = token,
+      ),
+      syncServiceProvider.overrideWithValue(_NoSync()),
+      reminderSchedulerProvider.overrideWithValue(_NoReminders()),
+      // Drift watch() streams leave timers behind in widget tests,
+      // so streams are replaced with simple ones.
+      recentCheckinsProvider.overrideWith(
+        (ref) => Stream.value(const <DailyCheckin>[]),
+      ),
+      dashboardCheckinsProvider.overrideWith(
+        (ref) => Stream.value(const <DailyCheckin>[]),
+      ),
+      settingsProvider.overrideWith((ref) => const Stream.empty()),
+    ],
+    child: const LifeTrackerApp(),
+  );
 
   testWidgets('signed-in user sees the four tabs', (tester) async {
     await tester.pumpWidget(app(token: 'test-token'));
@@ -81,8 +87,9 @@ void main() {
     expect(find.text('Сон'), findsNothing);
   });
 
-  testWidgets('login asks for an email before calling the server',
-      (tester) async {
+  testWidgets('login asks for an email before calling the server', (
+    tester,
+  ) async {
     await tester.pumpWidget(app());
     await tester.pump();
 
