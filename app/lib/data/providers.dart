@@ -11,6 +11,7 @@ import 'remote/token_storage.dart';
 import 'repositories/auth_repository.dart';
 import 'repositories/checkin_repository.dart';
 import 'repositories/settings_repository.dart';
+import 'repositories/sleep_repository.dart';
 import 'sync/sync_service.dart';
 
 /// One database instance for the whole app, closed when the app shuts down.
@@ -31,6 +32,10 @@ final checkinRepositoryProvider = Provider<CheckinRepository>(
 
 final settingsRepositoryProvider = Provider<SettingsRepository>(
   (ref) => SettingsRepository(ref.watch(appDatabaseProvider)),
+);
+
+final sleepRepositoryProvider = Provider<SleepRepository>(
+  (ref) => SleepRepository(ref.watch(appDatabaseProvider)),
 );
 
 /// Local notifications; replaced by a fake in widget tests.
@@ -74,8 +79,9 @@ final dioProvider = Provider<Dio>((ref) {
         // 401 on a request that carried a token: the token expired
         // (30 days) or its user no longer exists. Login requests carry
         // no token, so a wrong code there never counts as expiry.
-        final sentToken =
-            error.requestOptions.headers.containsKey('Authorization');
+        final sentToken = error.requestOptions.headers.containsKey(
+          'Authorization',
+        );
         if (error.response?.statusCode == 401 && sentToken) {
           events.reportExpired();
         }
@@ -87,10 +93,8 @@ final dioProvider = Provider<Dio>((ref) {
 });
 
 final authRepositoryProvider = Provider<AuthRepository>(
-  (ref) => AuthRepository(
-    ref.watch(dioProvider),
-    ref.watch(tokenStorageProvider),
-  ),
+  (ref) =>
+      AuthRepository(ref.watch(dioProvider), ref.watch(tokenStorageProvider)),
 );
 
 final syncApiProvider = Provider<SyncApi>(

@@ -1,0 +1,91 @@
+import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
+
+import '../local/app_database.dart';
+import '../local/tables.dart';
+
+/// All reads and writes of sleep entries go through here, never from the UI.
+class SleepRepository {
+  SleepRepository(this._db, {DateTime Function()? now})
+    : _now = now ?? DateTime.now;
+
+  final AppDatabase _db;
+  final DateTime Function() _now;
+
+  static const _uuid = Uuid();
+
+  /// Recent sleep entries, newest first. The stream emits again on each change.
+  Stream<List<SleepEntry>> watchRecent({int limit = 7}) {
+    final query = _db.select(_db.sleepEntries)
+      ..where((entry) => entry.deletedAt.isNull())
+      ..orderBy([(entry) => OrderingTerm.desc(entry.sleepEnd)])
+      ..limit(limit);
+    return query.watch();
+  }
+
+  /// Creates a local entry. Times are stored in UTC; a morning rating is
+  /// optional because Health data can arrive before the user rates the night.
+  Future<void> saveEntry({
+    required DateTime sleepStart,
+    required DateTime sleepEnd,
+    required SleepSource source,
+    int? quality,
+    String? note,
+  }) async {
+    if (!sleepEnd.isAfter(sleepStart)) {
+      throw ArgumentError.value(
+        sleepEnd,
+        'sleepEnd',
+        'Sleep end must be later than sleep start.',
+      );
+    }
+    if (quality != null && (quality < 1 || quality > 10)) {
+      throw ArgumentError.value(quality, 'quality', 'Must be from 1 to 10.');
+    }
+
+    final now = _now().toUtc();
+    final trimmedNote = note?.trim();
+    final cleanNote = (trimmedNote == null || trimmedNote.isEmpty)
+        ? null
+        : trimmedNote;
+
+    await _db
+        .into(_db.sleepEntries)
+        .insert(
+          SleepEntriesCompanion.insert(
+            id: _uuid.v4(),
+            createdAt: now,
+            updatedAt: now,
+            sleepStart: sleepStart.toUtc(),
+            sleepEnd: sleepEnd.toUtc(),
+            source: source,
+            quality: Value(quality),
+            note: Value(cleanNote),
+            needsSync: const Value(true),
+          ),
+        );
+  }
+
+  /// Adds or changes the morning rating and marks the row for later sync.
+  Future<void> saveQuality({required String id, required int quality}) async {
+    if (quality < 1 || quality > 10) {
+      throw ArgumentError.value(quality, 'quality', 'Must be from 1 to 10.');
+    }
+
+    final updated =
+        await (_db.update(
+              _db.sleepEntries,
+            )..where((entry) => entry.id.equals(id) & entry.deletedAt.isNull()))
+            .write(
+              SleepEntriesCompanion(
+                quality: Value(quality),
+                updatedAt: Value(_now().toUtc()),
+                needsSync: const Value(true),
+              ),
+            );
+
+    if (updated == 0) {
+      throw StateError('Sleep entry not found.');
+    }
+  }
+}
