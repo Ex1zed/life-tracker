@@ -111,6 +111,7 @@ final syncServiceProvider = Provider<SyncService>(
   (ref) => SyncService(
     api: ref.watch(syncApiProvider),
     checkins: ref.watch(checkinRepositoryProvider),
+    sleepEntries: ref.watch(sleepRepositoryProvider),
     db: ref.watch(appDatabaseProvider),
   ),
 );

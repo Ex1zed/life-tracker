@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -100,6 +102,7 @@ class SleepScreen extends ConsumerWidget {
             sleepEnd: period.end,
             source: SleepSource.manual,
           );
+      unawaited(ref.read(syncServiceProvider).syncNow());
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Запись сна сохранена')));
@@ -119,6 +122,9 @@ class SleepScreen extends ConsumerWidget {
       final result = await ref
           .read(healthSleepServiceProvider)
           .importLatestSleep();
+      if (result == HealthSleepImportResult.imported) {
+        unawaited(ref.read(syncServiceProvider).syncNow());
+      }
       if (!context.mounted) return;
       final message = switch (result) {
         HealthSleepImportResult.imported => 'Последняя ночь импортирована',
@@ -153,6 +159,7 @@ class SleepScreen extends ConsumerWidget {
       await ref
           .read(sleepRepositoryProvider)
           .saveQuality(id: entry.id, quality: quality);
+      unawaited(ref.read(syncServiceProvider).syncNow());
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Оценка сна сохранена')));

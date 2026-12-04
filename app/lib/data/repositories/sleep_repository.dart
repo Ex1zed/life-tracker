@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../local/app_database.dart';
 import '../local/tables.dart';
+import '../remote/sleep_entry_dto.dart';
 
 /// All reads and writes of sleep entries go through here, never from the UI.
 class SleepRepository {
@@ -81,18 +82,21 @@ class SleepRepository {
     final startUtc = sleepStart.toUtc();
     final endUtc = sleepEnd.toUtc();
     return _db.transaction(() async {
-      final existing = await (_db.select(_db.sleepEntries)..where(
-            (entry) =>
-                entry.source.equals(SleepSource.health) &
-                entry.sleepStart.equals(startUtc) &
-                entry.sleepEnd.equals(endUtc) &
-                entry.deletedAt.isNull(),
-          ))
-          .getSingleOrNull();
+      final existing =
+          await (_db.select(_db.sleepEntries)..where(
+                (entry) =>
+                    entry.source.equals(SleepSource.health) &
+                    entry.sleepStart.equals(startUtc) &
+                    entry.sleepEnd.equals(endUtc) &
+                    entry.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
       if (existing != null) return false;
 
       final now = _now().toUtc();
-      await _db.into(_db.sleepEntries).insert(
+      await _db
+          .into(_db.sleepEntries)
+          .insert(
             SleepEntriesCompanion.insert(
               id: _uuid.v4(),
               createdAt: now,
@@ -106,6 +110,57 @@ class SleepRepository {
       return true;
     });
   }
+
+  /// Sleep rows with local changes the server has not accepted yet.
+  Future<List<SleepEntry>> pendingSync() =>
+      (_db.select(_db.sleepEntries)..where((entry) => entry.needsSync)).get();
+
+  /// Clears the sync flag only if the row was not edited during the push.
+  Future<void> markSynced(List<SleepEntry> pushed) => _db.transaction(() async {
+    for (final row in pushed) {
+      await (_db.update(_db.sleepEntries)..where(
+            (entry) =>
+                entry.id.equals(row.id) & entry.updatedAt.equals(row.updatedAt),
+          ))
+          .write(const SleepEntriesCompanion(needsSync: Value(false)));
+    }
+  });
+
+  /// Applies server rows by id, preserving a newer unsent local change.
+  Future<void> applyRemote(List<SleepEntryDto> items) =>
+      _db.transaction(() async {
+        for (final remote in items) {
+          final local = await (_db.select(
+            _db.sleepEntries,
+          )..where((entry) => entry.id.equals(remote.id))).getSingleOrNull();
+          if (local != null &&
+              local.needsSync &&
+              local.updatedAt.isAfter(remote.updatedAt)) {
+            continue;
+          }
+
+          final row = SleepEntriesCompanion(
+            id: Value(remote.id),
+            sleepStart: Value(remote.sleepStart),
+            sleepEnd: Value(remote.sleepEnd),
+            source: Value(remote.source),
+            quality: Value(remote.quality),
+            note: Value(remote.note),
+            createdAt: Value(remote.createdAt),
+            updatedAt: Value(remote.updatedAt),
+            deletedAt: Value(remote.deletedAt),
+            needsSync: const Value(false),
+          );
+
+          if (local == null) {
+            await _db.into(_db.sleepEntries).insert(row);
+          } else {
+            await (_db.update(
+              _db.sleepEntries,
+            )..where((entry) => entry.id.equals(remote.id))).write(row);
+          }
+        }
+      });
 
   /// Adds or changes the morning rating and marks the row for later sync.
   Future<void> saveQuality({required String id, required int quality}) async {
