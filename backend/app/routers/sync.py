@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import CurrentUser
-from app.schemas.sync import CheckinOut, SyncPullResult, SyncPushRequest, SyncPushResult
+from app.schemas.sync import (
+    CheckinOut,
+    SleepEntryOut,
+    SyncPullResult,
+    SyncPushRequest,
+    SyncPushResult,
+)
 from app.services import sync as sync_service
 
 router = APIRouter(prefix="/sync", tags=["sync"])
@@ -19,8 +25,12 @@ def push(
     db: Annotated[Session, Depends(get_db)],
 ) -> SyncPushResult:
     """Upload records changed on the device. The latest change wins."""
-    result = sync_service.push_checkins(db, user.id, body.checkins)
-    return SyncPushResult(applied=result.applied, skipped=result.skipped)
+    checkins = sync_service.push_checkins(db, user.id, body.checkins)
+    sleep_entries = sync_service.push_sleep_entries(db, user.id, body.sleep_entries)
+    return SyncPushResult(
+        applied=checkins.applied + sleep_entries.applied,
+        skipped=checkins.skipped + sleep_entries.skipped,
+    )
 
 
 @router.get("/pull", response_model=SyncPullResult)
@@ -33,7 +43,7 @@ def pull(
     ] = None,
 ) -> SyncPullResult:
     """Download records changed on the server after `since`."""
-    result = sync_service.pull_checkins(db, user.id, since)
+    result = sync_service.pull_changes(db, user.id, since)
     return SyncPullResult(
         checkins=[
             CheckinOut(
@@ -48,6 +58,20 @@ def pull(
                 deleted_at=sync_service.from_db_time(row.deleted_at),
             )
             for row in result.checkins
+        ],
+        sleep_entries=[
+            SleepEntryOut(
+                id=row.id,
+                sleep_start=sync_service.from_db_time(row.sleep_start),
+                sleep_end=sync_service.from_db_time(row.sleep_end),
+                source=row.source,
+                quality=row.quality,
+                note=row.note,
+                created_at=sync_service.from_db_time(row.created_at),
+                updated_at=sync_service.from_db_time(row.updated_at),
+                deleted_at=sync_service.from_db_time(row.deleted_at),
+            )
+            for row in (result.sleep_entries or [])
         ],
         cursor=sync_service.from_db_time(result.cursor),
         has_more=result.has_more,
