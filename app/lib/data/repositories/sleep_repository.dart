@@ -85,7 +85,7 @@ class SleepRepository {
       final existing =
           await (_db.select(_db.sleepEntries)..where(
                 (entry) =>
-                    entry.source.equals(SleepSource.health) &
+                    entry.source.equalsValue(SleepSource.health) &
                     entry.sleepStart.equals(startUtc) &
                     entry.sleepEnd.equals(endUtc) &
                     entry.deletedAt.isNull(),

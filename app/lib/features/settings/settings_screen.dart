@@ -50,13 +50,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       builder: (context) => SimpleDialog(
         title: const Text('Подготовка ко сну'),
         children: [
-          for (final option in [30, 60, 90, 120, 180])
-            RadioListTile<int>(
-              value: option,
-              groupValue: s.windDownMinutes,
-              title: Text(_formatDuration(option)),
-              onChanged: (value) => Navigator.pop(context, value),
+          RadioGroup<int>(
+            groupValue: s.windDownMinutes,
+            onChanged: (value) => Navigator.pop(context, value),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final option in [30, 60, 90, 120, 180])
+                  RadioListTile<int>(
+                    value: option,
+                    title: Text(_formatDuration(option)),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     );

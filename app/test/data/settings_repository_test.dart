@@ -49,13 +49,31 @@ void main() {
     expect(s.needsSync, isTrue);
   });
 
-  test('null evening reminder means off, and it can be turned back on',
-      () async {
-    await repo.setEveningReminder(null);
-    expect((await repo.get()).eveningReminder, isNull);
+  test(
+    'null evening reminder means off, and it can be turned back on',
+    () async {
+      await repo.setEveningReminder(null);
+      expect((await repo.get()).eveningReminder, isNull);
 
-    await repo.setEveningReminder(20 * 60 + 30);
-    expect((await repo.get()).eveningReminder, 20 * 60 + 30);
+      await repo.setEveningReminder(20 * 60 + 30);
+      expect((await repo.get()).eveningReminder, 20 * 60 + 30);
+    },
+  );
+
+  test('morning reminder can be changed or switched off', () async {
+    await repo.setMorningReminder(8 * 60 + 15);
+    expect((await repo.get()).morningReminder, 8 * 60 + 15);
+
+    await repo.setMorningReminder(null);
+    expect((await repo.get()).morningReminder, isNull);
+  });
+
+  test('wind-down duration is stored and validated', () async {
+    await repo.setWindDownMinutes(90);
+    expect((await repo.get()).windDownMinutes, 90);
+
+    expect(() => repo.setWindDownMinutes(-1), throwsRangeError);
+    expect(() => repo.setWindDownMinutes(24 * 60 + 1), throwsRangeError);
   });
 
   test('rejects minutes outside one day', () async {

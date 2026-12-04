@@ -10,6 +10,7 @@ import 'package:life_tracker/data/sync/sync_service.dart';
 import 'package:life_tracker/features/checkin/checkin_providers.dart';
 import 'package:life_tracker/features/dashboard/dashboard_providers.dart';
 import 'package:life_tracker/features/settings/settings_providers.dart';
+import 'package:life_tracker/features/sleep/sleep_providers.dart';
 import 'package:life_tracker/main.dart';
 
 /// Sync that does nothing: widget tests have no server.
@@ -62,6 +63,9 @@ void main() {
       ),
       dashboardCheckinsProvider.overrideWith(
         (ref) => Stream.value(const <DailyCheckin>[]),
+      ),
+      sleepEntriesProvider.overrideWith(
+        (ref) => Stream.value(const <SleepEntry>[]),
       ),
       settingsProvider.overrideWith((ref) => const Stream.empty()),
     ],
