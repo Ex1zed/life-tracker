@@ -88,7 +88,7 @@ class SavedWeeklyReport {
 }
 
 abstract interface class WeeklyReportCache {
-  Future<SavedWeeklyReport?> read();
+  Future<SavedWeeklyReport?> read({required String start, required String end});
   Future<String?> readOwner();
   Future<bool> save(SavedWeeklyReport report, {required String? owner});
 }
@@ -101,21 +101,47 @@ class LocalWeeklyReportCache implements WeeklyReportCache {
   const LocalWeeklyReportCache(this._db);
 
   final AppDatabase _db;
-  static const _key = 'insights_weekly_report_v1';
+  static const _legacyKey = 'insights_weekly_report_v1';
+  static const _key = 'insights_weekly_reports_v2';
+  static const _reportLimit = 14;
 
-  @override
-  Future<SavedWeeklyReport?> read() => _db.transaction(() async {
-    if (await readOwner() == null) return null;
-    final raw = await _db.readSyncValue(_key);
-    if (raw == null) return null;
+  SavedWeeklyReport? _decodeReport(Object? json) {
     try {
-      final json = jsonDecode(raw);
       return json is Map<String, dynamic>
           ? SavedWeeklyReport.fromJson(json)
           : null;
     } on FormatException {
       return null;
     }
+  }
+
+  Future<Object?> _readJson(String key) async {
+    final raw = await _db.readSyncValue(key);
+    if (raw == null) return null;
+    try {
+      return jsonDecode(raw);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<List<SavedWeeklyReport>> _readReports() async {
+    final json = await _readJson(_key);
+    return json is List ? json.map(_decodeReport).nonNulls.toList() : [];
+  }
+
+  @override
+  Future<SavedWeeklyReport?> read({
+    required String start,
+    required String end,
+  }) => _db.transaction(() async {
+    if (await readOwner() == null) return null;
+    for (final report in await _readReports()) {
+      if (report.start == start && report.end == end) return report;
+    }
+    // Keep the original entry available for its exact dates.
+    final legacy = _decodeReport(await _readJson(_legacyKey));
+    return legacy?.start == start && legacy?.end == end ? legacy : null;
   });
 
   @override
@@ -127,7 +153,16 @@ class LocalWeeklyReportCache implements WeeklyReportCache {
   Future<bool> save(SavedWeeklyReport report, {required String? owner}) =>
       _db.transaction(() async {
         if (owner == null || owner != await readOwner()) return false;
-        await _db.writeSyncValue(_key, jsonEncode(report.toJson()));
+        final retained = (await _readReports()).where(
+          (entry) => entry.start != report.start || entry.end != report.end,
+        );
+        await _db.writeSyncValue(
+          _key,
+          jsonEncode([
+            report.toJson(),
+            for (final entry in retained.take(_reportLimit - 1)) entry.toJson(),
+          ]),
+        );
         return true;
       });
 }

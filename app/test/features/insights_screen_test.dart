@@ -172,4 +172,105 @@ void main() {
       expect(find.text('Как ты спал?'), findsNothing);
     },
   );
+
+  testWidgets(
+    'switches exact periods, restores both reports and refreshes only the selected one',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(375, 750));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final priorEnd = DateTime(2026, 11, 30, 7);
+      final cache = MemoryWeeklyReportCache();
+      final requests = <List<Map<String, Object>>>[];
+      Widget app(DateTime end) => ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(testSettings(today)),
+          ),
+          weeklyReportCacheProvider.overrideWithValue(cache),
+          dashboardCheckinsProvider.overrideWith(
+            (ref) => Stream.value([checkin(today), checkin(priorEnd)]),
+          ),
+          insightsSleepProvider.overrideWith(
+            (ref, _) => Stream.value([night(wake, 390), night(priorEnd, 480)]),
+          ),
+          weeklyAnalyzerProvider.overrideWithValue((payload) async {
+            final days = (payload['days'] as List).cast<Map<String, Object>>();
+            requests.add(days);
+            return WeeklyReport(
+              headline: 'Синтетический отчёт №${requests.length}',
+              recommendations: const ['Тестовый совет.'],
+              modelUsed: false,
+              sleepGoalMinutes: 480,
+            );
+          }),
+        ],
+        child: MaterialApp(
+          theme: lightTheme,
+          home: InsightsScreen(today: end),
+        ),
+      );
+      Future<void> tap(String label) async {
+        final target = find.text(label);
+        if (target.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(target, -280);
+        }
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      void checkRequest(int index, int sleepMinutes) {
+        final days = requests[index];
+        expect(days.take(6), [
+          for (var day = 1; day <= 6; day++) {'day': day},
+        ]);
+        expect(days.last['day'], 7);
+        expect(days.last['sleep_minutes'], sleepMinutes);
+        expect(days.last['note'], 'hidden check-in note');
+      }
+
+      await tester.pumpWidget(app(today));
+      await tester.pumpAndSettle();
+      expect(find.text('01.12.2026 – 07.12.2026'), findsOneWidget);
+      expect(find.text(formatLongDate(today)), findsOneWidget);
+      expect(find.text(formatLongDate(priorEnd)), findsNothing);
+      expect(requests, isEmpty);
+      await tap('Проанализировать');
+      checkRequest(0, 390);
+
+      await tap('Предыдущие 7 дней');
+      expect(find.text('24.11.2026 – 30.11.2026'), findsOneWidget);
+      expect(find.text(formatLongDate(today)), findsNothing);
+      expect(find.text(formatLongDate(priorEnd)), findsOneWidget);
+      expect(find.text('Синтетический отчёт №1'), findsNothing);
+      expect(requests, hasLength(1));
+      await tap('Проанализировать');
+      checkRequest(1, 480);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(app(today));
+      await tester.pumpAndSettle();
+      expect(find.text('Синтетический отчёт №1'), findsOneWidget);
+      await tap('Предыдущие 7 дней');
+      expect(find.text('Синтетический отчёт №2'), findsOneWidget);
+      expect(requests, hasLength(2));
+      await tap('Обновить отчёт');
+      checkRequest(2, 480);
+      expect(find.text('Синтетический отчёт №3'), findsOneWidget);
+      await tap('Последние 7 дней');
+      expect(find.text('Синтетический отчёт №1'), findsOneWidget);
+      expect(find.text('Синтетический отчёт №3'), findsNothing);
+
+      await tester.pumpWidget(app(DateTime(2026, 12, 21)));
+      await tester.pumpAndSettle();
+      await tap('Предыдущие 7 дней');
+      expect(find.text('08.12.2026 – 14.12.2026'), findsOneWidget);
+      expect(find.text('За этот период ещё нет записей.'), findsOneWidget);
+      expect(find.textContaining('Синтетический отчёт'), findsNothing);
+      expect(find.text('Обновить отчёт'), findsNothing);
+      expect(find.text('Проанализировать'), findsNothing);
+      expect(requests, hasLength(3));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

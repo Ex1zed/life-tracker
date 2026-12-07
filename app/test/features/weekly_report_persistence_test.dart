@@ -128,8 +128,7 @@ void main() {
 
     days.value = week(end: tomorrow);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Период изменился'), findsOneWidget);
-    expect(find.text('Original report'), findsOneWidget);
+    expect(find.text('Original report'), findsNothing);
   });
 
   testWidgets('keeps stale data visible through failure and refreshes on tap', (

@@ -25,6 +25,7 @@ class InsightsScreen extends ConsumerStatefulWidget {
 class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   late DateTime _today;
   Timer? _midnight;
+  bool _previous = false;
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -67,8 +68,13 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final end = _today;
-    final sleepProvider = insightsSleepProvider(toDateKey(weekStart(end)));
+    final end = DateTime(
+      _today.year,
+      _today.month,
+      _today.day - (_previous ? 7 : 0),
+    );
+    final start = toDateKey(weekStart(end));
+    final sleepProvider = insightsSleepProvider(start);
     final checkins = ref.watch(dashboardCheckinsProvider);
     final sleep = ref.watch(sleepProvider);
     final scores = checkins.value;
@@ -87,7 +93,28 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
               ),
             ),
             const SizedBox(height: 4),
-            Text('Последние 7 дней', style: theme.textTheme.bodyMedium),
+            SegmentedButton<bool>(
+              expandedInsets: EdgeInsets.zero,
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: false,
+                  label: Text('Последние 7 дней', textAlign: TextAlign.center),
+                ),
+                ButtonSegment(
+                  value: true,
+                  label: Text('Предыдущие 7 дней', textAlign: TextAlign.center),
+                ),
+              ],
+              selected: {_previous},
+              onSelectionChanged: (selection) =>
+                  setState(() => _previous = selection.single),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              formatDateRange(start, toDateKey(end)),
+              style: theme.textTheme.bodyMedium,
+            ),
             const SizedBox(height: 16),
             if (checkins.hasError || sleep.hasError)
               Column(
@@ -165,7 +192,7 @@ class _WeekReport extends ConsumerWidget {
         if (empty > 0)
           Text(
             recorded.isEmpty
-                ? 'За последние 7 дней ещё нет записей.'
+                ? 'За этот период ещё нет записей.'
                 : 'Дней без записей: $empty.',
             style: TextStyle(color: colors.muted),
           ),

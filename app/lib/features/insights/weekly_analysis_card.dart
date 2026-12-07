@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/config.dart';
+import '../../core/dates.dart';
 import '../../data/providers.dart';
 import 'insight_week.dart';
 import 'weekly_report.dart';
@@ -85,10 +86,12 @@ class WeeklyAnalysisCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final count = days.where((day) => day.checkin != null).length;
     final hasNotes = days.any((day) => day.noteForAnalysis != null);
+    final input = WeeklyReportInput(days, sleepGoalMinutes);
     return _AnalysisRequest(
+      key: ValueKey(input.end),
       analyze: ref.watch(weeklyAnalyzerProvider),
       cache: ref.watch(weeklyReportCacheProvider),
-      input: WeeklyReportInput(days, sleepGoalMinutes),
+      input: input,
       hasNotes: hasNotes,
       eligible: count >= 3 || hasNotes,
     );
@@ -97,6 +100,7 @@ class WeeklyAnalysisCard extends ConsumerWidget {
 
 class _AnalysisRequest extends StatefulWidget {
   const _AnalysisRequest({
+    super.key,
     required this.analyze,
     required this.cache,
     required this.input,
@@ -129,7 +133,10 @@ class _AnalysisRequestState extends State<_AnalysisRequest> {
 
   Future<void> _restore() async {
     try {
-      final saved = await widget.cache.read();
+      final saved = await widget.cache.read(
+        start: widget.input.start,
+        end: widget.input.end,
+      );
       if (mounted) setState(() => _saved = saved);
     } catch (_) {
       if (mounted) {
@@ -185,11 +192,6 @@ class _AnalysisRequestState extends State<_AnalysisRequest> {
     }
   }
 
-  String _shortDate(String key) {
-    final date = DateTime.parse(key);
-    return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final saved = _saved;
@@ -200,15 +202,9 @@ class _AnalysisRequestState extends State<_AnalysisRequest> {
       children: [
         if (_restoring) const Text('Загружаю сохранённый отчёт…'),
         if (saved != null) ...[
-          Text(
-            'Отчёт за ${_shortDate(saved.start)} – ${_shortDate(saved.end)}',
-          ),
+          Text('Отчёт за ${formatDateRange(saved.start, saved.end)}'),
           if (stale)
-            Text(
-              saved.samePeriod(widget.input)
-                  ? 'Данные изменились. Ниже предыдущая версия отчёта.'
-                  : 'Период изменился. Ниже отчёт за предыдущие даты.',
-            ),
+            const Text('Данные изменились. Ниже предыдущая версия отчёта.'),
           const SizedBox(height: 8),
           WeeklyReportSections(report: saved.report),
           const SizedBox(height: 8),

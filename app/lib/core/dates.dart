@@ -30,3 +30,9 @@ String shortWeekday(DateTime date) => _weekdaysShort[date.weekday - 1];
 /// and day 0 or below rolls back into the previous month by itself.
 DateTime startOfWeek(DateTime date) =>
     DateTime(date.year, date.month, date.day - (date.weekday - 1));
+
+/// Local dates with both years visible when a range crosses New Year.
+String formatDateRange(String start, String end) {
+  String display(String key) => key.split('-').reversed.join('.');
+  return '${display(start)} – ${display(end)}';
+}
