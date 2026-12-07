@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:life_tracker/features/settings/settings_providers.dart';
 
 import '../helpers/test_settings.dart';
@@ -113,7 +115,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Дней со сном и чек-ином: 1 из 7.'), findsOneWidget);
+      expect(
+        find.text(
+          'Чек-ины — 1 из 7 · Ночи — 2 из 7 · Сон и чек-ин в один день — 1 из 7',
+        ),
+        findsOneWidget,
+      );
       expect(find.textContaining('Сон: 6 ч 30 мин'), findsOneWidget);
       expect(find.textContaining('локального ИИ'), findsNothing);
       expect(sent, isNull);
@@ -267,11 +274,116 @@ void main() {
       await tap('Предыдущие 7 дней');
       expect(find.text('08.12.2026 – 14.12.2026'), findsOneWidget);
       expect(find.text('За этот период ещё нет записей.'), findsOneWidget);
+      expect(
+        find.text(
+          'Чек-ины — 0 из 7 · Ночи — 0 из 7 · Сон и чек-ин в один день — 0 из 7',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          '0 в группе «меньше цели» и 0 в группе «цель достигнута»',
+        ),
+        findsOneWidget,
+      );
       expect(find.textContaining('Синтетический отчёт'), findsNothing);
       expect(find.text('Обновить отчёт'), findsNothing);
       expect(find.text('Проанализировать'), findsNothing);
       expect(requests, hasLength(3));
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'explains sleep comparison coverage before analysis and updates it with the period and goal',
+    (tester) async {
+      var settings = testSettings(today, goal: 450);
+      final goals = StreamController<UserSettings>.broadcast();
+      addTearDown(goals.close);
+      final nights = [
+        night(DateTime(2026, 12, 4, 7), 420),
+        night(DateTime(2026, 12, 5, 7), 449),
+        night(DateTime(2026, 12, 6, 7), 450),
+        night(wake, 480),
+        night(wake.add(const Duration(hours: 8)), 30),
+        night(DateTime(2026, 11, 30, 7), 480),
+      ];
+      var calls = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsProvider.overrideWith((ref) async* {
+              yield settings;
+              yield* goals.stream;
+            }),
+            weeklyReportCacheProvider.overrideWithValue(
+              MemoryWeeklyReportCache(),
+            ),
+            dashboardCheckinsProvider.overrideWith(
+              (ref) => Stream.value([
+                for (final entry in nights) checkin(entry.sleepEnd.toLocal()),
+              ]),
+            ),
+            insightsSleepProvider.overrideWith(
+              (ref, _) => Stream.value(nights),
+            ),
+            weeklyAnalyzerProvider.overrideWithValue((_) async {
+              calls++;
+              throw StateError('The preview must not start analysis');
+            }),
+          ],
+          child: MaterialApp(
+            theme: lightTheme,
+            home: InsightsScreen(today: today),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Чек-ины — 4 из 7 · Ночи — 4 из 7 · Сон и чек-ин в один день — 4 из 7',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Для сравнения нужно хотя бы по две пары'),
+        findsNothing,
+      );
+
+      settings = testSettings(today, goal: 480);
+      goals.add(settings);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'Пары при цели 8 ч — 3 в группе «меньше цели» и 1 в группе «цель достигнута»',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Проанализировать'), findsOneWidget);
+
+      await tester.tap(find.text('Предыдущие 7 дней'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Чек-ины — 1 из 7 · Ночи — 1 из 7 · Сон и чек-ин в один день — 1 из 7',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          '0 в группе «меньше цели» и 1 в группе «цель достигнута»',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'Для сравнения нужно хотя бы по две пары в каждой группе',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Проанализировать'), findsOneWidget);
+      expect(calls, 0);
     },
   );
 

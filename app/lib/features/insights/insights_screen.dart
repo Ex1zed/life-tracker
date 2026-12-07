@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/dates.dart';
+import '../../core/sleep_goal.dart';
 import '../../core/theme.dart';
 import '../checkin/checkin_screen.dart';
 import '../checkin/score_row.dart';
@@ -161,7 +162,10 @@ class _WeekReport extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
-    final matched = days.where((day) => day.matched).length;
+    final checkins = days.where((day) => day.checkin != null).length;
+    final nights = days.where((day) => day.sleep != null).length;
+    final paired = days.where((day) => day.matched).toList();
+    final periodLength = days.length;
     final recorded = days.reversed
         .where((day) => day.sleep != null || day.checkin != null)
         .toList();
@@ -172,17 +176,35 @@ class _WeekReport extends ConsumerWidget {
         Text('Итоги недели', style: theme.textTheme.titleLarge),
         const SizedBox(height: 6),
         Text(
-          'Дней со сном и чек-ином: $matched из 7.',
+          'Чек-ины — $checkins из $periodLength · Ночи — $nights из $periodLength · '
+          'Сон и чек-ин в один день — ${paired.length} из $periodLength',
           style: TextStyle(color: colors.muted),
         ),
         const SizedBox(height: 12),
         ref
             .watch(settingsProvider)
             .when(
-              data: (settings) => WeeklyAnalysisCard(
-                days: days,
-                sleepGoalMinutes: settings.sleepGoalMinutes,
-              ),
+              data: (settings) {
+                final goal = settings.sleepGoalMinutes;
+                final below = paired
+                    .where((day) => day.sleepMinutes! < goal)
+                    .length;
+                final met = paired.length - below;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (below < 2 || met < 2) ...[
+                      Text(
+                        'Пары при цели ${formatSleepGoal(goal)} — $below в группе «меньше цели» '
+                        'и $met в группе «цель достигнута». Для сравнения нужно хотя бы по две пары в каждой группе.',
+                        style: TextStyle(color: colors.muted),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    WeeklyAnalysisCard(days: days, sleepGoalMinutes: goal),
+                  ],
+                );
+              },
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (_, _) => TextButton(
                 onPressed: () => ref.invalidate(settingsProvider),
