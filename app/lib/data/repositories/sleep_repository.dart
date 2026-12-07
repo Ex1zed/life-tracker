@@ -24,6 +24,18 @@ class SleepRepository {
     return query.watch();
   }
 
+  /// All sleep intervals ending in the week, including when a day has naps.
+  Stream<List<SleepEntry>> watchSince(DateTime localStart) {
+    final query = _db.select(_db.sleepEntries)
+      ..where(
+        (entry) =>
+            entry.deletedAt.isNull() &
+            entry.sleepEnd.isBiggerOrEqualValue(localStart.toUtc()),
+      )
+      ..orderBy([(entry) => OrderingTerm.desc(entry.sleepEnd)]);
+    return query.watch();
+  }
+
   /// Creates a local entry. Times are stored in UTC; a morning rating is
   /// optional because Health data can arrive before the user rates the night.
   Future<void> saveEntry({

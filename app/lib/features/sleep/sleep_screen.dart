@@ -11,7 +11,7 @@ import '../../data/local/app_database.dart';
 import '../../data/local/tables.dart';
 import '../../data/providers.dart';
 import '../../data/health/health_sleep_service.dart';
-import '../checkin/score_row.dart';
+import 'sleep_quality_editor.dart';
 import 'sleep_providers.dart';
 
 class SleepScreen extends ConsumerWidget {
@@ -69,8 +69,8 @@ class SleepScreen extends ConsumerWidget {
                       children: [
                         for (final entry in items) ...[
                           _SleepEntryCard(
+                            key: ValueKey(entry.id),
                             entry: entry,
-                            onRate: () => _rateEntry(context, ref, entry),
                           ),
                           const SizedBox(height: 12),
                         ],
@@ -111,34 +111,6 @@ class SleepScreen extends ConsumerWidget {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Не удалось сохранить: $error')));
-    }
-  }
-
-  Future<void> _rateEntry(
-    BuildContext context,
-    WidgetRef ref,
-    SleepEntry entry,
-  ) async {
-    final quality = await showDialog<int>(
-      context: context,
-      builder: (context) =>
-          _SleepRatingDialog(initialValue: entry.quality ?? 5),
-    );
-    if (quality == null || !context.mounted) return;
-
-    try {
-      await ref
-          .read(sleepRepositoryProvider)
-          .saveQuality(id: entry.id, quality: quality);
-      unawaited(ref.read(syncServiceProvider).syncNow());
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Оценка сна сохранена')));
-    } catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось сохранить оценку: $error')),
-      );
     }
   }
 }
@@ -194,10 +166,9 @@ class _AppleHealthImportButtonState
 }
 
 class _SleepEntryCard extends StatelessWidget {
-  const _SleepEntryCard({required this.entry, required this.onRate});
+  const _SleepEntryCard({super.key, required this.entry});
 
   final SleepEntry entry;
-  final VoidCallback onRate;
 
   @override
   Widget build(BuildContext context) {
@@ -232,23 +203,8 @@ class _SleepEntryCard extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: colors.muted),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    entry.quality == null
-                        ? 'Качество сна не оценено'
-                        : 'Качество сна: ${entry.quality} из 10',
-                    style: const TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: onRate,
-                  icon: const Icon(Icons.star_outline),
-                  label: Text(entry.quality == null ? 'Оценить' : 'Изменить'),
-                ),
-              ],
-            ),
+            const Divider(),
+            SleepQualityEditor(entry: entry),
           ],
         ),
       ),
@@ -377,46 +333,6 @@ class _AddSleepDialogState extends State<_AddSleepDialog> {
         onPressed: _end.isAfter(_start)
             ? () => Navigator.pop(context, _SleepPeriod(_start, _end))
             : null,
-        child: const Text('Сохранить'),
-      ),
-    ],
-  );
-}
-
-class _SleepRatingDialog extends StatefulWidget {
-  const _SleepRatingDialog({required this.initialValue});
-
-  final int initialValue;
-
-  @override
-  State<_SleepRatingDialog> createState() => _SleepRatingDialogState();
-}
-
-class _SleepRatingDialogState extends State<_SleepRatingDialog> {
-  late int _quality;
-
-  @override
-  void initState() {
-    super.initState();
-    _quality = widget.initialValue;
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Как ты спал?'),
-    content: ScoreRow(
-      label: 'Качество сна',
-      value: _quality,
-      color: AppColors.of(context).energy,
-      onChanged: (value) => setState(() => _quality = value),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Отмена'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, _quality),
         child: const Text('Сохранить'),
       ),
     ],

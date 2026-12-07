@@ -19,12 +19,14 @@ class ScoreRow extends StatelessWidget {
     required this.value,
     required this.color,
     required this.onChanged,
+    this.describeScore = scoreHint,
   });
 
   final String label;
-  final int value;
+  final int? value;
   final Color color;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<int>? onChanged;
+  final String Function(int) describeScore;
 
   /// Wide enough for "10" plus a gap, so the label never moves or touches it.
   static const _numberWidth = 56.0;
@@ -35,12 +37,14 @@ class ScoreRow extends StatelessWidget {
   void _set(int newValue) {
     if (newValue == value) return;
     HapticFeedback.selectionClick();
-    onChanged(newValue);
+    onChanged?.call(newValue);
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    final current = value;
+    final stepFrom = current ?? 5;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -52,7 +56,7 @@ class ScoreRow extends StatelessWidget {
               SizedBox(
                 width: _numberWidth,
                 child: Text(
-                  '$value',
+                  current == null ? '—' : '$current',
                   style: const TextStyle(
                     fontSize: 32,
                     height: 1.1,
@@ -72,7 +76,9 @@ class ScoreRow extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      scoreHint(value),
+                      current == null
+                          ? 'выберите оценку'
+                          : describeScore(current),
                       style: TextStyle(fontSize: 13, color: colors.muted),
                     ),
                   ],
@@ -81,18 +87,27 @@ class ScoreRow extends StatelessWidget {
               _RoundButton(
                 icon: Icons.remove,
                 tooltip: '$label: меньше',
-                onPressed: value > 1 ? () => _set(value - 1) : null,
+                onPressed: onChanged != null && stepFrom > 1
+                    ? () => _set(stepFrom - 1)
+                    : null,
               ),
               const SizedBox(width: 8),
               _RoundButton(
                 icon: Icons.add,
                 tooltip: '$label: больше',
-                onPressed: value < 10 ? () => _set(value + 1) : null,
+                onPressed: onChanged != null && stepFrom < 10
+                    ? () => _set(stepFrom + 1)
+                    : null,
               ),
             ],
           ),
           const SizedBox(height: 6),
-          ScoreBar(value: value, color: color, label: label, onChanged: _set),
+          ScoreBar(
+            value: current ?? 0,
+            color: color,
+            label: label,
+            onChanged: onChanged == null ? null : _set,
+          ),
         ],
       ),
     );
@@ -106,13 +121,13 @@ class ScoreBar extends StatelessWidget {
     required this.value,
     required this.color,
     required this.label,
-    required this.onChanged,
+    this.onChanged,
   });
 
   final int value;
   final Color color;
   final String label;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<int>? onChanged;
 
   /// Touch area is taller than the 8 px bar, so it's easy to hit.
   static const _touchHeight = 32.0;
@@ -128,15 +143,19 @@ class ScoreBar extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         void pick(Offset position) =>
-            onChanged(valueAt(position.dx, constraints.maxWidth));
+            onChanged?.call(valueAt(position.dx, constraints.maxWidth));
 
         return Semantics(
           label: label,
-          value: '$value из 10',
+          value: value == 0 ? 'не оценено' : '$value из 10',
           child: GestureDetector(
             behavior: HitTestBehavior.opaque, // the gaps react to taps too
-            onTapDown: (details) => pick(details.localPosition),
-            onHorizontalDragUpdate: (details) => pick(details.localPosition),
+            onTapDown: onChanged == null
+                ? null
+                : (details) => pick(details.localPosition),
+            onHorizontalDragUpdate: onChanged == null
+                ? null
+                : (details) => pick(details.localPosition),
             child: SizedBox(
               height: _touchHeight,
               child: Row(

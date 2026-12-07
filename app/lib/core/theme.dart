@@ -8,6 +8,7 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.mood,
     required this.energy,
     required this.productivity,
+    required this.sleep,
     required this.card,
     required this.muted,
     required this.track,
@@ -19,6 +20,7 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color mood;
   final Color energy;
   final Color productivity;
+  final Color sleep;
 
   /// Background of cards.
   final Color card;
@@ -38,6 +40,7 @@ class AppColors extends ThemeExtension<AppColors> {
     mood: Color(0xFFF59E0B),
     energy: Color(0xFF14B8A6),
     productivity: Color(0xFF4F46E5),
+    sleep: Color(0xFFC02684),
     card: Color(0xFFFFFFFF),
     muted: Color(0xFF5B6070),
     track: Color(0xFFE9EAF0),
@@ -49,6 +52,7 @@ class AppColors extends ThemeExtension<AppColors> {
     mood: Color(0xFFFBBF24),
     energy: Color(0xFF2DD4BF),
     productivity: Color(0xFFA5B4FC),
+    sleep: Color(0xFFF9A8D4),
     card: Color(0xFF181B24),
     muted: Color(0xFF9AA0B2),
     track: Color(0xFF262A36),
@@ -64,6 +68,7 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? mood,
     Color? energy,
     Color? productivity,
+    Color? sleep,
     Color? card,
     Color? muted,
     Color? track,
@@ -74,6 +79,7 @@ class AppColors extends ThemeExtension<AppColors> {
       mood: mood ?? this.mood,
       energy: energy ?? this.energy,
       productivity: productivity ?? this.productivity,
+      sleep: sleep ?? this.sleep,
       card: card ?? this.card,
       muted: muted ?? this.muted,
       track: track ?? this.track,
@@ -90,6 +96,7 @@ class AppColors extends ThemeExtension<AppColors> {
       mood: Color.lerp(mood, other.mood, t)!,
       energy: Color.lerp(energy, other.energy, t)!,
       productivity: Color.lerp(productivity, other.productivity, t)!,
+      sleep: Color.lerp(sleep, other.sleep, t)!,
       card: Color.lerp(card, other.card, t)!,
       muted: Color.lerp(muted, other.muted, t)!,
       track: Color.lerp(track, other.track, t)!,
@@ -107,27 +114,32 @@ ThemeData buildTheme(Brightness brightness) {
   final isLight = brightness == Brightness.light;
   final colors = isLight ? AppColors.light : AppColors.dark;
 
-  final background = isLight ? const Color(0xFFF5F6FA) : const Color(0xFF0E1016);
+  final background = isLight
+      ? const Color(0xFFF5F6FA)
+      : const Color(0xFF0E1016);
   final ink = isLight ? const Color(0xFF151823) : const Color(0xFFF2F3F7);
   final accent = isLight ? const Color(0xFF4F46E5) : const Color(0xFFA5B4FC);
   final onAccent = isLight ? Colors.white : const Color(0xFF0E1016);
-  final accentSoft = isLight ? const Color(0xFFE8E7FD) : const Color(0xFF2A2F45);
+  final accentSoft = isLight
+      ? const Color(0xFFE8E7FD)
+      : const Color(0xFF2A2F45);
 
   // Start from a generated scheme (dialogs, pickers, etc. need all slots),
   // then pin the colors the design defines.
-  final scheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFF4F46E5),
-    brightness: brightness,
-  ).copyWith(
-    primary: accent,
-    onPrimary: onAccent,
-    secondaryContainer: accentSoft,
-    onSecondaryContainer: ink,
-    surface: background,
-    onSurface: ink,
-    onSurfaceVariant: colors.muted,
-    outlineVariant: colors.divider,
-  );
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: const Color(0xFF4F46E5),
+        brightness: brightness,
+      ).copyWith(
+        primary: accent,
+        onPrimary: onAccent,
+        secondaryContainer: accentSoft,
+        onSecondaryContainer: ink,
+        surface: background,
+        onSurface: ink,
+        onSurfaceVariant: colors.muted,
+        outlineVariant: colors.divider,
+      );
 
   final selected = WidgetState.selected;
 
@@ -188,8 +200,9 @@ ThemeData buildTheme(Brightness brightness) {
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(
           fontSize: 12,
-          fontWeight:
-              states.contains(selected) ? FontWeight.w600 : FontWeight.w500,
+          fontWeight: states.contains(selected)
+              ? FontWeight.w600
+              : FontWeight.w500,
           color: states.contains(selected) ? accent : colors.muted,
         ),
       ),
@@ -200,7 +213,11 @@ ThemeData buildTheme(Brightness brightness) {
       ),
     ),
     listTileTheme: ListTileThemeData(iconColor: colors.muted),
-    dividerTheme: DividerThemeData(color: colors.divider, space: 1, thickness: 1),
+    dividerTheme: DividerThemeData(
+      color: colors.divider,
+      space: 1,
+      thickness: 1,
+    ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
