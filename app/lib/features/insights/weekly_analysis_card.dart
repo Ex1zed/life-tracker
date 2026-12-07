@@ -61,15 +61,16 @@ String weeklyAnalysisError(Object error) {
   }
   final status = error.response?.statusCode;
   if (error.type == DioExceptionType.receiveTimeout || status == 504) {
-    return 'Модель не успела ответить. Попробуйте ещё раз.';
+    return 'Модель не успела ответить. Подождите немного и повторите анализ.';
   }
   return switch (status) {
     401 => 'Сессия истекла. Войдите в Life Tracker снова.',
     404 => 'Сервер не нашёл разбор (404). Запустите backend из папки life-tracker/backend.',
     422 => 'Сервер не принял формат записей (422). Перезапустите backend и приложение.',
-    503 => 'Ollama или скачанная модель недоступна на Mac (503).',
+    503 => 'Ollama или локальная модель недоступны на Mac. Запустите Ollama и проверьте, что модель скачана.',
     final int code => 'Сервер не смог построить отчёт (HTTP $code).',
-    null => 'Нет связи с backend на Mac. Проверьте, что запущен uvicorn.',
+    null =>
+      'Нет связи с backend на Mac. Проверьте, что сервер запущен и доступен.',
   };
 }
 
@@ -129,6 +130,8 @@ class WeeklyAnalysisCard extends ConsumerWidget {
               child: Text(
                 analysis.loading
                     ? 'Анализирую…'
+                    : analysis.error != null
+                    ? 'Повторить анализ'
                     : saved == null
                     ? 'Проанализировать'
                     : 'Обновить отчёт',
@@ -169,12 +172,18 @@ class _AnalysisRequest extends Notifier<_AnalysisState> {
   @override
   _AnalysisState build() {
     final cache = ref.watch(weeklyReportCacheProvider);
-    ref.listen(authControllerProvider, (previous, next) {
+    final requestRef = ref;
+    // Keep listening to session changes when the period has no visible card.
+    final session = requestRef.container.listen(authControllerProvider, (
+      previous,
+      next,
+    ) {
       if (previous?.value == true && next.value != true) {
-        ref.invalidateSelf();
+        requestRef.invalidateSelf();
       }
     });
-    unawaited(_restore(cache, ref));
+    requestRef.onDispose(session.close);
+    unawaited(_restore(cache, requestRef));
     return const _AnalysisState(restoring: true);
   }
 
@@ -200,7 +209,12 @@ class _AnalysisRequest extends Notifier<_AnalysisState> {
     final previous = state.saved;
     state = _AnalysisState(saved: previous, loading: true);
     try {
-      final owner = await cache.readOwner();
+      String? owner;
+      try {
+        owner = await cache.readOwner();
+      } catch (_) {
+        // Ownership could not be confirmed, so this run can only show a preview.
+      }
       if (!requestRef.mounted) return;
       final report = await analyze(input.payload);
       if (!requestRef.mounted) return;
@@ -211,17 +225,20 @@ class _AnalysisRequest extends Notifier<_AnalysisState> {
         report: report,
       );
       var stored = false;
-      try {
-        stored = await cache.save(saved, owner: owner);
-      } catch (_) {
-        // The report can still be displayed if it belongs to this account.
+      if (owner != null) {
+        try {
+          final currentOwner = await cache.readOwner();
+          if (!requestRef.mounted) return;
+          if (currentOwner != owner || !await cache.save(saved, owner: owner)) {
+            if (requestRef.mounted) state = const _AnalysisState();
+            return;
+          }
+          stored = true;
+        } catch (_) {
+          // A storage failure still allows a preview in the current session.
+        }
       }
-      final currentOwner = await cache.readOwner();
       if (!requestRef.mounted) return;
-      if (owner != currentOwner) {
-        state = const _AnalysisState();
-        return;
-      }
       state = _AnalysisState(
         saved: saved,
         storageMessage: stored ? null : 'Отчёт не сохранился на устройстве.',

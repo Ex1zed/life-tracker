@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_tracker/core/dates.dart';
 import 'package:life_tracker/core/theme.dart';
 import 'package:life_tracker/data/local/app_database.dart';
 import 'package:life_tracker/data/local/tables.dart';
+import 'package:life_tracker/features/auth/auth_controller.dart';
 import 'package:life_tracker/features/insights/insight_week.dart';
 import 'package:life_tracker/features/insights/weekly_analysis_card.dart';
 import 'package:life_tracker/features/insights/weekly_report.dart';
@@ -13,6 +15,36 @@ import 'package:life_tracker/features/insights/weekly_report_cache.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../helpers/memory_weekly_report_cache.dart';
+
+class _Session extends AuthController {
+  @override
+  Future<bool> build() async => true;
+
+  void setSignedIn(bool signedIn) => state = AsyncData(signedIn);
+}
+
+class _UnavailableCache extends MemoryWeeklyReportCache {
+  int saveCalls = 0;
+
+  @override
+  Future<SavedWeeklyReport?> read({
+    required String start,
+    required String end,
+  }) async {
+    throw StateError('Cache read failed');
+  }
+
+  @override
+  Future<String?> readOwner() async {
+    throw StateError('Owner lookup failed');
+  }
+
+  @override
+  Future<bool> save(SavedWeeklyReport report, {required String? owner}) async {
+    saveCalls++;
+    return false;
+  }
+}
 
 void main() {
   final today = DateTime(2026, 12, 7, 9);
@@ -73,8 +105,10 @@ void main() {
     WeeklyAnalyzer? analyze,
     ValueNotifier<List<InsightDay>> days, {
     int goal = 450,
+    _Session? session,
   }) => ProviderScope(
     overrides: [
+      if (session != null) authControllerProvider.overrideWith(() => session),
       weeklyReportCacheProvider.overrideWithValue(cache),
       weeklyAnalyzerProvider.overrideWithValue(analyze),
     ],
@@ -131,58 +165,95 @@ void main() {
     expect(find.text('Original report'), findsNothing);
   });
 
-  testWidgets('keeps stale data visible through failure and refreshes on tap', (
-    tester,
-  ) async {
-    final cache = MemoryWeeklyReportCache();
-    final days = ValueNotifier(week(quality: 4));
-    addTearDown(days.dispose);
-    var calls = 0;
-    final pending = Completer<WeeklyReport>();
-    await tester.pumpWidget(
-      page(cache, (_) async {
-        switch (++calls) {
-          case 1:
-            return initial;
-          case 2:
-            throw const FormatException('Test failure');
-          default:
-            return pending.future;
-        }
-      }, days),
+  final request = RequestOptions(path: '/insights/weekly');
+  for (final failure in [
+    DioException(
+      requestOptions: request,
+      type: DioExceptionType.connectionError,
+    ),
+    DioException(
+      requestOptions: request,
+      type: DioExceptionType.receiveTimeout,
+    ),
+    DioException(
+      requestOptions: request,
+      response: Response<void>(requestOptions: request, statusCode: 503),
+      type: DioExceptionType.badResponse,
+    ),
+  ]) {
+    testWidgets(
+      'retries once with current inputs after ${failure.type.name} ${failure.response?.statusCode ?? ''}',
+      (tester) async {
+        final cache = MemoryWeeklyReportCache();
+        final days = ValueNotifier(week(quality: 4));
+        addTearDown(days.dispose);
+        var calls = 0;
+        final pending = Completer<WeeklyReport>();
+        await tester.pumpWidget(
+          page(cache, (payload) async {
+            switch (++calls) {
+              case 1:
+                return initial;
+              case 2:
+                throw failure;
+              default:
+                final row = (payload['days'] as List).last as Map;
+                expect(row['note'], 'Changed before retry');
+                return pending.future;
+            }
+          }, days),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Проанализировать'));
+        await tester.pumpAndSettle();
+
+        days.value = week(quality: 8);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Данные изменились'), findsOneWidget);
+        expect(calls, 1);
+
+        await tester.ensureVisible(find.text('Обновить отчёт'));
+        await tester.tap(find.text('Обновить отчёт'));
+        await tester.pumpAndSettle();
+        expect(find.text(weeklyAnalysisError(failure)), findsOneWidget);
+        expect(find.text('Original report'), findsOneWidget);
+        expect(cache.saved!.report.headline, 'Original report');
+
+        days.value = week(quality: 8, note: 'Changed before retry');
+        await tester.pumpAndSettle();
+        expect(calls, 2);
+        final retry = find.text('Повторить анализ');
+        await tester.ensureVisible(retry);
+        await tester.pump();
+        await tester.tap(retry);
+        await tester.tap(
+          retry,
+        ); // Two taps before the disabled button rebuilds.
+        await tester.pumpAndSettle();
+        expect(calls, 3);
+        days.value = week(quality: 8, note: 'Changed during analysis');
+        await tester.pumpAndSettle();
+        pending.complete(updated);
+        await tester.pumpAndSettle();
+        expect(calls, 3);
+        expect(find.text('Updated report'), findsOneWidget);
+        expect(find.textContaining('Данные изменились'), findsOneWidget);
+        expect(
+          cache.saved!.matches(
+            WeeklyReportInput(
+              week(quality: 8, note: 'Changed before retry'),
+              450,
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          cache.saved!.matches(WeeklyReportInput(days.value, 450)),
+          isFalse,
+        );
+      },
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Проанализировать'));
-    await tester.pumpAndSettle();
-
-    days.value = week(quality: 8);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Данные изменились'), findsOneWidget);
-    expect(calls, 1);
-
-    await tester.ensureVisible(find.text('Обновить отчёт'));
-    await tester.tap(find.text('Обновить отчёт'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('неполный отчёт'), findsOneWidget);
-    expect(find.text('Original report'), findsOneWidget);
-    expect(cache.saved!.report.headline, 'Original report');
-
-    await tester.ensureVisible(find.text('Обновить отчёт'));
-    await tester.tap(find.text('Обновить отчёт'));
-    await tester.pumpAndSettle();
-    days.value = week(quality: 8, note: 'Changed during analysis');
-    await tester.pumpAndSettle();
-    pending.complete(updated);
-    await tester.pumpAndSettle();
-    expect(calls, 3);
-    expect(find.text('Updated report'), findsOneWidget);
-    expect(find.textContaining('Данные изменились'), findsOneWidget);
-    expect(
-      cache.saved!.matches(WeeklyReportInput(week(quality: 8), 450)),
-      isTrue,
-    );
-    expect(cache.saved!.matches(WeeklyReportInput(days.value, 450)), isFalse);
-  });
+  }
 
   testWidgets('keeps one request per period and saves after leaving it', (
     tester,
@@ -250,4 +321,63 @@ void main() {
     expect(find.text('Анализирую…'), findsNothing);
     expect(find.text('Проанализировать'), findsOneWidget);
   });
+
+  testWidgets(
+    'shows an unsaved preview during a cache failure and clears it on session change',
+    (tester) async {
+      final cache = _UnavailableCache();
+      final days = ValueNotifier(week());
+      addTearDown(days.dispose);
+      final session = _Session();
+      await tester.pumpWidget(
+        page(cache, (_) async => updated, days, session: session),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Не удалось прочитать сохранённый отчёт.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Проанализировать'));
+      await tester.pumpAndSettle();
+      expect(find.text('Updated report'), findsOneWidget);
+      expect(find.text('Отчёт не сохранился на устройстве.'), findsOneWidget);
+      expect(cache.saveCalls, 0);
+
+      session.setSignedIn(false);
+      await tester.pumpAndSettle();
+      session.setSignedIn(true);
+      await tester.pumpAndSettle();
+      expect(find.text('Updated report'), findsNothing);
+      expect(cache.saved, isNull);
+    },
+  );
+
+  testWidgets(
+    'discards an unsaved response after session change with the period hidden',
+    (tester) async {
+      final cache = _UnavailableCache();
+      final periodA = week();
+      final days = ValueNotifier(periodA);
+      addTearDown(days.dispose);
+      final session = _Session();
+      final pending = Completer<WeeklyReport>();
+      await tester.pumpWidget(
+        page(cache, (_) => pending.future, days, session: session),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Проанализировать'));
+      await tester.pumpAndSettle();
+      days.value = week(end: DateTime(2026, 11, 30));
+      await tester.pumpAndSettle();
+
+      session.setSignedIn(false);
+      session.setSignedIn(true);
+      pending.complete(updated);
+      days.value = periodA;
+      await tester.pumpAndSettle();
+      expect(find.text('Updated report'), findsNothing);
+      expect(find.text('Проанализировать'), findsOneWidget);
+      expect(cache.saveCalls, 0);
+    },
+  );
 }
