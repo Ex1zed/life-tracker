@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,12 +47,10 @@ class SleepScreen extends ConsumerWidget {
               icon: const Icon(Icons.add),
               label: const Text('Добавить сон вручную'),
             ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () => _importFromAppleHealth(context, ref),
-              icon: const Icon(Icons.favorite_outline),
-              label: const Text('Импортировать из Apple Health'),
-            ),
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ...[
+              const SizedBox(height: 8),
+              const _AppleHealthImportButton(),
+            ],
             const SizedBox(height: 16),
             entries.when(
               loading: () => const Padding(
@@ -114,35 +114,6 @@ class SleepScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _importFromAppleHealth(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
-    try {
-      final result = await ref
-          .read(healthSleepServiceProvider)
-          .importLatestSleep();
-      if (result == HealthSleepImportResult.imported) {
-        unawaited(ref.read(syncServiceProvider).syncNow());
-      }
-      if (!context.mounted) return;
-      final message = switch (result) {
-        HealthSleepImportResult.imported => 'Последняя ночь импортирована',
-        HealthSleepImportResult.alreadyImported =>
-          'Последняя ночь уже есть в дневнике',
-        HealthSleepImportResult.noData =>
-          'Не нашёл записей за последние 30 дней. Проверь доступ к данным сна.',
-      };
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
-    } catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось импортировать сон: $error')),
-      );
-    }
-  }
-
   Future<void> _rateEntry(
     BuildContext context,
     WidgetRef ref,
@@ -168,6 +139,56 @@ class SleepScreen extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Не удалось сохранить оценку: $error')),
       );
+    }
+  }
+}
+
+class _AppleHealthImportButton extends ConsumerStatefulWidget {
+  const _AppleHealthImportButton();
+
+  @override
+  ConsumerState<_AppleHealthImportButton> createState() =>
+      _AppleHealthImportButtonState();
+}
+
+class _AppleHealthImportButtonState
+    extends ConsumerState<_AppleHealthImportButton> {
+  bool _importing = false;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    onPressed: _importing ? null : _import,
+    icon: const Icon(Icons.favorite_outline),
+    label: Text(_importing ? 'Импортируем…' : 'Импортировать из Apple Health'),
+  );
+
+  Future<void> _import() async {
+    if (_importing) return;
+    setState(() => _importing = true);
+    try {
+      final result = await ref
+          .read(healthSleepServiceProvider)
+          .importLatestSleep();
+      if (!mounted) return;
+      if (result == HealthSleepImportResult.imported) {
+        unawaited(ref.read(syncServiceProvider).syncNow());
+      }
+      final message = switch (result) {
+        HealthSleepImportResult.imported => 'Последняя ночь импортирована',
+        HealthSleepImportResult.alreadyImported =>
+          'Последняя ночь уже есть в дневнике',
+        HealthSleepImportResult.noData =>
+          'Не нашёл записей за последние 30 дней. Проверь доступ к данным сна.',
+      };
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось импортировать сон: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _importing = false);
     }
   }
 }
@@ -254,8 +275,7 @@ class _EmptySleepState extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Добавь время сна вручную. Подключение Apple Health будет '
-              'следующим шагом.',
+              'Добавь первую запись, чтобы оценить качество сна.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: colors.muted),
             ),
