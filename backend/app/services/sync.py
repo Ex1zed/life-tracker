@@ -191,6 +191,16 @@ def pull_changes(
     has_more = len(rows) > limit
     page = rows[:limit]
     cursor = page[-1].server_updated_at if page else db_since
+    if has_more and rows[limit].server_updated_at == cursor:
+        # A timestamp-only cursor must never split writes at the same instant.
+        # Either table may have more tied rows than its initial query fetched.
+        page = [row for row in page if row.server_updated_at < cursor]
+        has_more = False
+        for model, query in ((DailyCheckin, checkin_query), (SleepEntry, sleep_query)):
+            tied = query.where(model.server_updated_at == cursor).order_by(model.id)
+            page.extend(db.scalars(tied))
+            later = query.where(model.server_updated_at > cursor).exists()
+            has_more = has_more or bool(db.scalar(select(later)))
     return PullResult(
         checkins=[row for row in page if isinstance(row, DailyCheckin)],
         sleep_entries=[row for row in page if isinstance(row, SleepEntry)],

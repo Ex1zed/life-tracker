@@ -1,4 +1,9 @@
-from app.models import DailyCheckin, User
+from datetime import datetime, timedelta
+
+import pytest
+from sqlalchemy import update
+
+from app.models import DailyCheckin, SleepEntry, User
 from app.models.common import utc_now
 from app.services import sync as sync_service
 
@@ -103,3 +108,47 @@ def test_large_pull_is_split_into_pages(client, auth_headers, monkeypatch):
 
 def test_pull_requires_sign_in(client):
     assert client.get(PULL_URL).status_code == 401
+
+
+@pytest.mark.parametrize("with_later_entry", [True, False])
+def test_shared_cursor_keeps_all_entries_at_page_boundary(
+    client, db_session, auth_headers, monkeypatch, with_later_entry
+):
+    monkeypatch.setattr(sync_service, "PULL_LIMIT", 2)
+    entries = [
+        {
+            "id": f"10000000-0000-0000-0000-00000000000{i}",
+            "sleep_start": "2026-11-19T23:00:00+07:00",
+            "sleep_end": "2026-11-20T07:00:00+07:00",
+            "created_at": "2026-11-20T00:00:00Z",
+            "updated_at": "2026-11-20T00:00:00Z",
+            "source": "manual",
+        }
+        for i in range(4)
+    ]
+    checkins = [checkin(1), checkin(2)] if with_later_entry else [checkin(1)]
+    response = client.post(
+        PUSH_URL, headers=auth_headers, json={"checkins": checkins, "sleep_entries": entries}
+    )
+    assert response.status_code == 200
+    # Force identical server write times without depending on clock resolution.
+    boundary = datetime(2026, 11, 20, 12)
+    db_session.execute(update(SleepEntry).values(server_updated_at=boundary))
+    db_session.execute(update(DailyCheckin).values(server_updated_at=boundary))
+    if with_later_entry:
+        db_session.execute(
+            update(DailyCheckin)
+            .where(DailyCheckin.id == checkin(2)["id"])
+            .values(server_updated_at=boundary + timedelta(microseconds=1))
+        )
+    db_session.commit()
+
+    first = pull(client, auth_headers)
+    assert [row["id"] for row in first["checkins"]] == [checkin(1)["id"]]
+    assert sorted(row["id"] for row in first["sleep_entries"]) == [row["id"] for row in entries]
+    assert first["has_more"] is with_later_entry
+    second = pull(client, auth_headers, since=first["cursor"])
+    expected_ids = [checkin(2)["id"]] if with_later_entry else []
+    assert [row["id"] for row in second["checkins"]] == expected_ids
+    assert second["sleep_entries"] == []
+    assert second["has_more"] is False
