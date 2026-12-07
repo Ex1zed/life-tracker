@@ -14,6 +14,7 @@ import 'package:life_tracker/data/remote/token_storage.dart';
 import 'package:life_tracker/data/sync/sync_service.dart';
 import 'package:life_tracker/features/checkin/checkin_providers.dart';
 import 'package:life_tracker/features/dashboard/dashboard_providers.dart';
+import 'package:life_tracker/features/insights/insight_week.dart';
 import 'package:life_tracker/features/settings/settings_providers.dart';
 import 'package:life_tracker/features/sleep/sleep_providers.dart';
 import 'package:life_tracker/main.dart';
@@ -76,6 +77,9 @@ void main() {
       ),
       dashboardCheckinsProvider.overrideWith(
         (ref) => Stream.value(const <DailyCheckin>[]),
+      ),
+      insightsSleepProvider.overrideWith(
+        (ref, _) => Stream.value(const <SleepEntry>[]),
       ),
       sleepEntriesProvider.overrideWith(
         (ref) => Stream.value(const <SleepEntry>[]),
