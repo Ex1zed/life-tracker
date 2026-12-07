@@ -2,6 +2,7 @@ import 'package:life_tracker/features/insights/weekly_report_cache.dart';
 
 class MemoryWeeklyReportCache implements WeeklyReportCache {
   SavedWeeklyReport? saved;
+  String owner = 'test-owner';
   final _reports = <(String, String), SavedWeeklyReport>{};
 
   @override
@@ -11,7 +12,7 @@ class MemoryWeeklyReportCache implements WeeklyReportCache {
   }) async => _reports[(start, end)];
 
   @override
-  Future<String?> readOwner() async => 'test-owner';
+  Future<String?> readOwner() async => owner;
 
   @override
   Future<bool> save(SavedWeeklyReport report, {required String? owner}) async {

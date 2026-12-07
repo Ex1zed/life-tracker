@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/config.dart';
 import '../../core/dates.dart';
 import '../../data/providers.dart';
+import '../auth/auth_controller.dart';
 import 'insight_week.dart';
 import 'weekly_report.dart';
 import 'weekly_report_cache.dart';
@@ -87,120 +88,16 @@ class WeeklyAnalysisCard extends ConsumerWidget {
     final count = days.where((day) => day.checkin != null).length;
     final hasNotes = days.any((day) => day.noteForAnalysis != null);
     final input = WeeklyReportInput(days, sleepGoalMinutes);
-    return _AnalysisRequest(
-      key: ValueKey(input.end),
-      analyze: ref.watch(weeklyAnalyzerProvider),
-      cache: ref.watch(weeklyReportCacheProvider),
-      input: input,
-      hasNotes: hasNotes,
-      eligible: count >= 3 || hasNotes,
-    );
-  }
-}
-
-class _AnalysisRequest extends StatefulWidget {
-  const _AnalysisRequest({
-    super.key,
-    required this.analyze,
-    required this.cache,
-    required this.input,
-    required this.hasNotes,
-    required this.eligible,
-  });
-
-  final WeeklyAnalyzer? analyze;
-  final WeeklyReportCache cache;
-  final WeeklyReportInput input;
-  final bool hasNotes;
-  final bool eligible;
-
-  @override
-  State<_AnalysisRequest> createState() => _AnalysisRequestState();
-}
-
-class _AnalysisRequestState extends State<_AnalysisRequest> {
-  bool _restoring = true;
-  bool _loading = false;
-  String? _error;
-  String? _storageMessage;
-  SavedWeeklyReport? _saved;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_restore());
-  }
-
-  Future<void> _restore() async {
-    try {
-      final saved = await widget.cache.read(
-        start: widget.input.start,
-        end: widget.input.end,
-      );
-      if (mounted) setState(() => _saved = saved);
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _storageMessage = 'Не удалось прочитать сохранённый отчёт.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _restoring = false);
-    }
-  }
-
-  Future<void> _run() async {
-    final analyze = widget.analyze;
-    if (analyze == null || _restoring || _loading || !widget.eligible) return;
-    final input = widget.input; // The report always reflects this snapshot.
-    final cache = widget.cache;
-    setState(() {
-      _error = null;
-      _storageMessage = null;
-      _loading = true;
-    });
-    try {
-      String? owner;
-      try {
-        owner = await cache.readOwner();
-      } catch (_) {
-        // A storage error shouldn't prevent analysis.
-      }
-      if (!mounted) return;
-      final report = await analyze(input.payload);
-      if (!mounted) return;
-      final saved = SavedWeeklyReport(
-        start: input.start,
-        end: input.end,
-        fingerprint: input.fingerprint,
-        report: report,
-      );
-      setState(() => _saved = saved);
-      var stored = false;
-      try {
-        stored = await cache.save(saved, owner: owner);
-      } catch (_) {
-        // Keep the new report visible even if local storage is unavailable.
-      }
-      if (!stored && mounted) {
-        setState(() => _storageMessage = 'Отчёт не сохранился на устройстве.');
-      }
-    } catch (error) {
-      if (mounted) setState(() => _error = weeklyAnalysisError(error));
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final saved = _saved;
-    final analyze = widget.analyze;
-    final stale = saved != null && !saved.matches(widget.input);
+    final period = (input.start, input.end);
+    final analysis = ref.watch(_analysisProvider(period));
+    final analyze = ref.watch(weeklyAnalyzerProvider);
+    final eligible = count >= 3 || hasNotes;
+    final saved = analysis.saved;
+    final stale = saved != null && !saved.matches(input);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_restoring) const Text('Загружаю сохранённый отчёт…'),
+        if (analysis.restoring) const Text('Загружаю сохранённый отчёт…'),
         if (saved != null) ...[
           Text('Отчёт за ${formatDateRange(saved.start, saved.end)}'),
           if (stale)
@@ -209,22 +106,28 @@ class _AnalysisRequestState extends State<_AnalysisRequest> {
           WeeklyReportSections(report: saved.report),
           const SizedBox(height: 8),
         ],
-        if (_error case final error?) Text(error),
-        if (_storageMessage case final message?) Text(message),
-        if (!_restoring)
-          if (!widget.eligible)
+        if (analysis.error case final error?) Text(error),
+        if (analysis.storageMessage case final message?) Text(message),
+        if (!analysis.restoring)
+          if (!eligible)
             const Text(
               'Для разбора сохраните заметку или заполните три чек-ина.',
             )
           else if (analyze == null)
             const Text('Новый разбор пока недоступен. Данные недели ниже.')
           else ...[
-            if (widget.hasNotes && saved == null)
+            if (hasNotes && saved == null)
               const Text('Разбор учитывает заметки из «Сегодня».'),
             TextButton(
-              onPressed: _loading ? null : _run,
+              onPressed: analysis.loading
+                  ? null
+                  : () => unawaited(
+                      ref
+                          .read(_analysisProvider(period).notifier)
+                          .run(input, analyze),
+                    ),
               child: Text(
-                _loading
+                analysis.loading
                     ? 'Анализирую…'
                     : saved == null
                     ? 'Проанализировать'
@@ -234,5 +137,104 @@ class _AnalysisRequestState extends State<_AnalysisRequest> {
           ],
       ],
     );
+  }
+}
+
+final _analysisProvider = NotifierProvider.autoDispose
+    .family<_AnalysisRequest, _AnalysisState, (String, String)>(
+      _AnalysisRequest.new,
+    );
+
+class _AnalysisState {
+  const _AnalysisState({
+    this.restoring = false,
+    this.loading = false,
+    this.saved,
+    this.error,
+    this.storageMessage,
+  });
+
+  final bool restoring;
+  final bool loading;
+  final SavedWeeklyReport? saved;
+  final String? error;
+  final String? storageMessage;
+}
+
+class _AnalysisRequest extends Notifier<_AnalysisState> {
+  _AnalysisRequest(this.period);
+
+  final (String, String) period;
+
+  @override
+  _AnalysisState build() {
+    final cache = ref.watch(weeklyReportCacheProvider);
+    ref.listen(authControllerProvider, (previous, next) {
+      if (previous?.value == true && next.value != true) {
+        ref.invalidateSelf();
+      }
+    });
+    unawaited(_restore(cache, ref));
+    return const _AnalysisState(restoring: true);
+  }
+
+  Future<void> _restore(WeeklyReportCache cache, Ref requestRef) async {
+    try {
+      final saved = await cache.read(start: period.$1, end: period.$2);
+      if (requestRef.mounted) state = _AnalysisState(saved: saved);
+    } catch (_) {
+      if (requestRef.mounted) {
+        state = const _AnalysisState(
+          storageMessage: 'Не удалось прочитать сохранённый отчёт.',
+        );
+      }
+    }
+  }
+
+  Future<void> run(WeeklyReportInput input, WeeklyAnalyzer analyze) async {
+    if (state.restoring || state.loading) return;
+    final requestRef = ref;
+    final cache = requestRef.read(weeklyReportCacheProvider);
+    // Keep the period's request alive until it settles, even with no open card.
+    final keepAlive = requestRef.keepAlive();
+    final previous = state.saved;
+    state = _AnalysisState(saved: previous, loading: true);
+    try {
+      final owner = await cache.readOwner();
+      if (!requestRef.mounted) return;
+      final report = await analyze(input.payload);
+      if (!requestRef.mounted) return;
+      final saved = SavedWeeklyReport(
+        start: input.start,
+        end: input.end,
+        fingerprint: input.fingerprint,
+        report: report,
+      );
+      var stored = false;
+      try {
+        stored = await cache.save(saved, owner: owner);
+      } catch (_) {
+        // The report can still be displayed if it belongs to this account.
+      }
+      final currentOwner = await cache.readOwner();
+      if (!requestRef.mounted) return;
+      if (owner != currentOwner) {
+        state = const _AnalysisState();
+        return;
+      }
+      state = _AnalysisState(
+        saved: saved,
+        storageMessage: stored ? null : 'Отчёт не сохранился на устройстве.',
+      );
+    } catch (error) {
+      if (requestRef.mounted) {
+        state = _AnalysisState(
+          saved: previous,
+          error: weeklyAnalysisError(error),
+        );
+      }
+    } finally {
+      keepAlive.close();
+    }
   }
 }

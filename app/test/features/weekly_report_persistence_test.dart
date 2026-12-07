@@ -183,4 +183,71 @@ void main() {
     );
     expect(cache.saved!.matches(WeeklyReportInput(days.value, 450)), isFalse);
   });
+
+  testWidgets('keeps one request per period and saves after leaving it', (
+    tester,
+  ) async {
+    final cache = MemoryWeeklyReportCache();
+    final periodA = week();
+    final periodB = week(end: DateTime(2026, 11, 30));
+    final days = ValueNotifier(periodA);
+    addTearDown(days.dispose);
+    final pending = Completer<WeeklyReport>();
+    var calls = 0;
+    await tester.pumpWidget(
+      page(cache, (_) {
+        calls++;
+        return pending.future;
+      }, days),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Проанализировать'));
+    await tester.pumpAndSettle();
+
+    days.value = periodB;
+    await tester.pumpAndSettle();
+    expect(find.text('Анализирую…'), findsNothing);
+    expect(find.text('Original report'), findsNothing);
+    days.value = periodA;
+    await tester.pumpAndSettle();
+    final loading = find.widgetWithText(TextButton, 'Анализирую…');
+    expect(tester.widget<TextButton>(loading).onPressed, isNull);
+    expect(calls, 1);
+
+    // Complete while the card for A is absent.
+    days.value = periodB;
+    await tester.pumpAndSettle();
+    pending.complete(initial);
+    await tester.pumpAndSettle();
+    expect(find.text('Original report'), findsNothing);
+    expect(cache.saved!.matches(WeeklyReportInput(periodA, 450)), isTrue);
+    expect(await cache.read(start: '2026-11-24', end: '2026-11-30'), isNull);
+
+    days.value = periodA;
+    await tester.pumpAndSettle();
+    expect(find.text('Original report'), findsOneWidget);
+    expect(find.text('Обновить отчёт'), findsOneWidget);
+    expect(calls, 1);
+  });
+
+  testWidgets('a late response is discarded after the cache changes owner', (
+    tester,
+  ) async {
+    final cache = MemoryWeeklyReportCache();
+    final days = ValueNotifier(week());
+    addTearDown(days.dispose);
+    final pending = Completer<WeeklyReport>();
+    await tester.pumpWidget(page(cache, (_) => pending.future, days));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Проанализировать'));
+    await tester.pumpAndSettle();
+
+    cache.owner = 'different-owner';
+    pending.complete(initial);
+    await tester.pumpAndSettle();
+    expect(cache.saved, isNull);
+    expect(find.text('Original report'), findsNothing);
+    expect(find.text('Анализирую…'), findsNothing);
+    expect(find.text('Проанализировать'), findsOneWidget);
+  });
 }
