@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,9 +23,38 @@ class SavedReportsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final period = _period;
     final reports = ref.watch(_savedReportsProvider);
+    final title = period == null ? 'Сохранённые отчёты' : 'Отчёт за неделю';
+    final theme = Theme.of(context);
+    final titleStyle =
+        theme.appBarTheme.titleTextStyle ?? theme.textTheme.titleLarge!;
+    final scaler = MediaQuery.textScalerOf(context);
+    const leadingWidth = kToolbarHeight;
+    const titleSpacing = NavigationToolbar.kMiddleSpacing;
+    final titleWidth =
+        MediaQuery.sizeOf(context).width -
+        MediaQuery.paddingOf(context).horizontal -
+        leadingWidth -
+        2 * titleSpacing;
+    final titlePainter = TextPainter(
+      text: TextSpan(text: title, style: titleStyle),
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+    )..layout(maxWidth: math.max(0, titleWidth));
+    final toolbarHeight = math.max(kToolbarHeight, titlePainter.height + 12);
+    titlePainter.dispose();
+
     return Scaffold(
       appBar: AppBar(
-        title: Text(period == null ? 'Сохранённые отчёты' : 'Отчёт за неделю'),
+        toolbarHeight: toolbarHeight,
+        leadingWidth: leadingWidth,
+        titleSpacing: titleSpacing,
+        title: Text(
+          title,
+          style: titleStyle,
+          textScaler: scaler,
+          softWrap: true,
+          overflow: TextOverflow.clip,
+        ),
       ),
       body: reports.when(
         loading: () => const Center(child: CircularProgressIndicator()),
