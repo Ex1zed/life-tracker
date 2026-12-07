@@ -1,14 +1,25 @@
+import 'dart:convert' show jsonEncode;
+
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_tracker/data/local/app_database.dart';
 import 'package:life_tracker/data/providers.dart';
+import 'package:life_tracker/data/notifications/reminder_scheduler.dart';
 import 'package:life_tracker/data/remote/token_storage.dart';
 import 'package:life_tracker/data/repositories/auth_repository.dart';
 import 'package:life_tracker/data/repositories/checkin_repository.dart';
 import 'package:life_tracker/features/auth/auth_controller.dart';
 
+import 'package:life_tracker/features/insights/weekly_report.dart';
+import 'package:life_tracker/features/insights/weekly_report_cache.dart';
+
 import '../helpers/fake_http.dart';
+
+class _NoReminders extends Fake implements ReminderScheduler {
+  @override
+  Future<void> cancelAll() async {}
+}
 
 void main() {
   late AppDatabase db;
@@ -28,22 +39,20 @@ void main() {
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         tokenStorageProvider.overrideWithValue(tokens),
+        reminderSchedulerProvider.overrideWithValue(_NoReminders()),
       ],
     );
     container.read(dioProvider).httpClientAdapter = FakeAdapter(
       (options) => switch (options.path) {
-        '/auth/email/verify' => json(
-            {'access_token': 'token-$userId', 'token_type': 'bearer'},
-            200,
-          ),
-        '/me' => json(
-            {
-              'id': userId,
-              'email': 'egor@gmail.com',
-              'created_at': '2026-11-23T00:00:00Z',
-            },
-            meStatus,
-          ),
+        '/auth/email/verify' => json({
+          'access_token': 'token-$userId',
+          'token_type': 'bearer',
+        }, 200),
+        '/me' => json({
+          'id': userId,
+          'email': 'egor@gmail.com',
+          'created_at': '2026-11-23T00:00:00Z',
+        }, meStatus),
         _ => json({'detail': 'Not found'}, 404),
       },
     );
@@ -83,15 +92,39 @@ void main() {
     meStatus = 200;
   }
 
-  Future<void> addCheckin() => CheckinRepository(db).saveForDate(
-        date: '2026-11-23',
-        mood: 7,
-        energy: 6,
-        productivity: 8,
-      );
+  Future<void> addCheckin() =>
+      CheckinRepository(db)
+          .saveForDate(date: '2026-11-23', mood: 7, energy: 6, productivity: 8);
 
   Future<int> checkinCount() async =>
       (await db.select(db.dailyCheckins).get()).length;
+
+  Future<void> addArchivedReports() async {
+    const report = WeeklyReport(
+      headline: 'Synthetic archived report',
+      recommendations: ['Synthetic recommendation'],
+      modelUsed: false,
+    );
+    final cache = LocalWeeklyReportCache(db);
+    const saved = SavedWeeklyReport(
+      start: '2026-11-17',
+      end: '2026-11-23',
+      fingerprint: 'new',
+      report: report,
+    );
+    const legacy = SavedWeeklyReport(
+      start: '2026-11-10',
+      end: '2026-11-16',
+      fingerprint: 'old',
+      report: report,
+    );
+    await db.writeSyncValue(
+      'insights_weekly_report_v1',
+      jsonEncode(legacy.toJson()),
+    );
+    expect(await cache.save(saved, owner: 'user-a'), isTrue);
+    expect(await cache.watchArchive().first, hasLength(2));
+  }
 
   test('sign-in remembers which account owns the local data', () async {
     await signIn();
@@ -125,6 +158,7 @@ void main() {
   test('another account signing in starts with a clean database', () async {
     await signIn();
     await addCheckin();
+    await addArchivedReports();
     await expireSession();
 
     userId = 'user-b';
@@ -132,6 +166,20 @@ void main() {
 
     expect(await checkinCount(), 0);
     expect(await db.readSyncValue(AuthController.ownerKey), 'user-b');
+    expect(await LocalWeeklyReportCache(db).watchArchive().first, isEmpty);
+  });
+
+  test('sign-out removes the local report archive', () async {
+    await signIn();
+    await addArchivedReports();
+
+    await container.read(authControllerProvider.notifier).signOut();
+
+    expect(await db.readSyncValue('insights_weekly_report_v1'), isNull);
+    expect(await db.readSyncValue('insights_weekly_reports_v2'), isNull);
+    // Sign back in as the same owner to rule out merely hiding the archive.
+    await signIn();
+    expect(await LocalWeeklyReportCache(db).watchArchive().first, isEmpty);
   });
 
   test('if /me fails right after the code, no token is kept', () async {

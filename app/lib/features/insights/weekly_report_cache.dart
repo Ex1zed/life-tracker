@@ -89,6 +89,7 @@ class SavedWeeklyReport {
 
 abstract interface class WeeklyReportCache {
   Future<SavedWeeklyReport?> read({required String start, required String end});
+  Stream<List<SavedWeeklyReport>> watchArchive();
   Future<String?> readOwner();
   Future<bool> save(SavedWeeklyReport report, {required String? owner});
 }
@@ -115,8 +116,7 @@ class LocalWeeklyReportCache implements WeeklyReportCache {
     }
   }
 
-  Future<Object?> _readJson(String key) async {
-    final raw = await _db.readSyncValue(key);
+  Object? _decodeJson(String? raw) {
     if (raw == null) return null;
     try {
       return jsonDecode(raw);
@@ -125,10 +125,38 @@ class LocalWeeklyReportCache implements WeeklyReportCache {
     }
   }
 
-  Future<List<SavedWeeklyReport>> _readReports() async {
-    final json = await _readJson(_key);
-    return json is List ? json.map(_decodeReport).nonNulls.toList() : [];
+  List<SavedWeeklyReport> _decodeReports(String? raw) {
+    final json = _decodeJson(raw);
+    return json is List
+        ? json.map(_decodeReport).nonNulls.toList()
+        : <SavedWeeklyReport>[];
   }
+
+  Future<List<SavedWeeklyReport>> _readReports() async =>
+      _decodeReports(await _db.readSyncValue(_key));
+
+  @override
+  Stream<List<SavedWeeklyReport>> watchArchive() =>
+      (_db.select(_db.syncState)..where(
+            (row) => row.name.isIn([AuthController.ownerKey, _key, _legacyKey]),
+          ))
+          .watch()
+          .map((rows) {
+            // Read ownership and both cache formats in the same SQLite snapshot.
+            final values = {for (final row in rows) row.name: row.value};
+            if (values[AuthController.ownerKey] == null) return [];
+            final reports = _decodeReports(values[_key]);
+            final legacy = _decodeReport(_decodeJson(values[_legacyKey]));
+            if (legacy != null &&
+                !reports.any(
+                  (entry) =>
+                      entry.start == legacy.start && entry.end == legacy.end,
+                )) {
+              reports.add(legacy);
+            }
+            reports.sort((a, b) => b.end.compareTo(a.end));
+            return reports;
+          });
 
   @override
   Future<SavedWeeklyReport?> read({
@@ -140,7 +168,9 @@ class LocalWeeklyReportCache implements WeeklyReportCache {
       if (report.start == start && report.end == end) return report;
     }
     // Keep the original entry available for its exact dates.
-    final legacy = _decodeReport(await _readJson(_legacyKey));
+    final legacy = _decodeReport(
+      _decodeJson(await _db.readSyncValue(_legacyKey)),
+    );
     return legacy?.start == start && legacy?.end == end ? legacy : null;
   });
 

@@ -58,6 +58,12 @@ void main() {
           reopened.read(start: period.start, end: period.end);
       expect((await read(saved))?.toJson(), saved.toJson());
       expect((await read(recent))?.toJson(), recent.toJson());
+      expect(
+        (await reopened.watchArchive().first).map(
+          (report) => report.fingerprint,
+        ),
+        ['recent', 'test'],
+      );
       expect(await reopened.read(start: saved.start, end: recent.end), isNull);
 
       final replacement = SavedWeeklyReport(
@@ -69,6 +75,12 @@ void main() {
       expect(await reopened.save(replacement, owner: 'owner-a'), isTrue);
       expect((await read(saved))?.fingerprint, 'updated');
       expect((await read(recent))?.fingerprint, 'recent');
+      expect(
+        (await reopened.watchArchive().first).map(
+          (report) => report.fingerprint,
+        ),
+        ['recent', 'updated'],
+      );
 
       for (var i = 0; i < 14; i++) {
         final report = SavedWeeklyReport(
@@ -81,9 +93,11 @@ void main() {
       }
       expect(await read(recent), isNull);
       expect((await read(saved))?.fingerprint, 'test'); // Legacy fallback.
+      expect(await reopened.watchArchive().first, hasLength(15));
       await second.clearAllData();
       expect(await read(saved), isNull);
       await second.writeSyncValue(AuthController.ownerKey, 'owner-b');
+      expect(await reopened.watchArchive().first, isEmpty);
       expect(await reopened.save(saved, owner: 'owner-a'), isFalse);
       expect(await read(saved), isNull);
     } finally {

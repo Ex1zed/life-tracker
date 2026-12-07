@@ -11,6 +11,7 @@ import '../dashboard/dashboard_providers.dart';
 import '../settings/settings_providers.dart';
 import '../sleep/sleep_quality_editor.dart';
 import 'insight_week.dart';
+import 'saved_reports_screen.dart';
 import 'weekly_analysis_card.dart';
 
 class InsightsScreen extends ConsumerStatefulWidget {
@@ -114,6 +115,17 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
             Text(
               formatDateRange(start, toDateKey(end)),
               style: theme.textTheme.bodyMedium,
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SavedReportsScreen(),
+                  ),
+                ),
+                child: const Text('Сохранённые отчёты'),
+              ),
             ),
             const SizedBox(height: 16),
             if (checkins.hasError || sleep.hasError)

@@ -215,6 +215,7 @@ void main() {
           await tester.scrollUntilVisible(target, -280);
         }
         await tester.ensureVisible(target);
+        await tester.pump();
         await tester.tap(target);
         await tester.pumpAndSettle();
       }
@@ -273,4 +274,68 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('opens an old saved report from Insights without analyzing', (
+    tester,
+  ) async {
+    final cache = MemoryWeeklyReportCache();
+    var analyses = 0;
+    Widget app() => ProviderScope(
+      overrides: [
+        settingsProvider.overrideWith(
+          (ref) => Stream.value(testSettings(today, goal: 480)),
+        ),
+        weeklyReportCacheProvider.overrideWithValue(cache),
+        dashboardCheckinsProvider.overrideWith(
+          (ref) => Stream.value([checkin(today)]),
+        ),
+        insightsSleepProvider.overrideWith(
+          (ref, _) => Stream.value([night(wake, 390)]),
+        ),
+        weeklyAnalyzerProvider.overrideWithValue((_) async {
+          analyses++;
+          throw StateError('Opening a saved report must not run analysis');
+        }),
+      ],
+      child: MaterialApp(
+        theme: lightTheme,
+        home: InsightsScreen(today: today),
+      ),
+    );
+    Future<void> openArchive() async {
+      await tester.tap(find.text('Сохранённые отчёты'));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    await openArchive();
+    expect(find.text('Сохранённых отчётов пока нет.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    const saved = SavedWeeklyReport(
+      start: '2026-10-19',
+      end: '2026-10-25',
+      fingerprint: 'old',
+      report: WeeklyReport(
+        headline: 'Сохранённый вывод за октябрь',
+        recommendations: ['Сохранённый совет'],
+        modelUsed: true,
+        sleepGoalMinutes: 450,
+      ),
+    );
+    expect(await cache.save(saved, owner: cache.owner), isTrue);
+    await openArchive();
+    final dates = find.text('19.10.2026 – 25.10.2026');
+    await tester.tap(dates);
+    await tester.pumpAndSettle();
+    expect(dates, findsOneWidget);
+    expect(find.text('Сохранённый вывод за октябрь'), findsOneWidget);
+    expect(find.text('Сохранённый совет'), findsOneWidget);
+    expect(find.text('Цель сна в отчёте — 7 ч 30 мин'), findsOneWidget);
+    expect(find.text('День за днём'), findsNothing);
+    expect(find.text('Обновить отчёт'), findsNothing);
+    expect(analyses, 0);
+  });
 }

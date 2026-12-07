@@ -12,6 +12,10 @@ class MemoryWeeklyReportCache implements WeeklyReportCache {
   }) async => _reports[(start, end)];
 
   @override
+  Stream<List<SavedWeeklyReport>> watchArchive() =>
+      Stream.value(_reports.values.toList());
+
+  @override
   Future<String?> readOwner() async => owner;
 
   @override
