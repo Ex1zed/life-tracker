@@ -101,21 +101,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _confirmSignOut() async {
     final confirmed = await _ask(
       title: 'Выйти из аккаунта?',
-      text: 'Записи отправятся на сервер и удалятся с этого устройства.',
+      text:
+          'Приложение попробует отправить записи на сервер. '
+          'При выходе данные на устройстве будут удалены.',
     );
     if (confirmed != true || !mounted) return;
 
     // Upload everything first: sign-out wipes the local database.
     await ref.read(syncServiceProvider).syncNow();
-    final unsent = await ref.read(checkinRepositoryProvider).pendingSync();
+    if (!mounted) return;
+    final unsent = await ref.read(appDatabaseProvider).pendingEntryCount();
     if (!mounted) return;
 
-    if (unsent.isNotEmpty) {
+    if (unsent > 0) {
       final force = await _ask(
         title: 'Не всё отправлено',
         text:
-            'Нет связи с сервером. Неотправленные записи '
-            '(${unsent.length}) будут потеряны. Выйти всё равно?',
+            'Неотправленные записи ($unsent) будут потеряны. Выйти всё равно?',
       );
       if (force != true || !mounted) return;
     }

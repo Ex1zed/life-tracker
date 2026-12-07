@@ -44,6 +44,17 @@ class AppDatabase extends _$AppDatabase {
         SyncStateCompanion.insert(name: name, value: value),
       );
 
+  /// Changes that would be lost if the user signed out now.
+  Future<int> pendingEntryCount() => transaction(() async {
+        final checkins = await dailyCheckins
+            .count(where: (row) => row.needsSync)
+            .getSingle();
+        final sleep = await sleepEntries
+            .count(where: (row) => row.needsSync)
+            .getSingle();
+        return checkins + sleep;
+      });
+
   /// Deletes every row in every table, e.g. when the user signs out.
   Future<void> clearAllData() => transaction(() async {
         for (final table in allTables) {

@@ -1,8 +1,12 @@
 import 'package:drift/native.dart';
+import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_tracker/data/local/app_database.dart';
 import 'package:life_tracker/data/local/app_preferences.dart';
+import 'package:life_tracker/data/local/tables.dart';
+import 'package:life_tracker/data/repositories/settings_repository.dart';
+import 'package:life_tracker/data/repositories/sleep_repository.dart';
 import 'package:life_tracker/data/notifications/reminder_scheduler.dart';
 import 'package:life_tracker/data/providers.dart';
 import 'package:life_tracker/data/remote/token_storage.dart';
@@ -47,7 +51,7 @@ void main() {
   tearDown(() => db.close());
 
   /// The real app with a memory DB, a memory token store and no network.
-  ProviderScope app({String? token}) => ProviderScope(
+  ProviderScope app({String? token, UserSettings? settings}) => ProviderScope(
     overrides: [
       appDatabaseProvider.overrideWithValue(db),
       appPreferencesProvider.overrideWithValue(InMemoryAppPreferences()),
@@ -67,7 +71,11 @@ void main() {
       sleepEntriesProvider.overrideWith(
         (ref) => Stream.value(const <SleepEntry>[]),
       ),
-      settingsProvider.overrideWith((ref) => const Stream.empty()),
+      settingsProvider.overrideWith(
+        (ref) =>
+            settings == null ? const Stream.empty() : Stream.value(settings),
+      ),
+      myEmailProvider.overrideWith((ref) async => 'test@example.com'),
     ],
     child: const LifeTrackerApp(),
   );
@@ -80,6 +88,38 @@ void main() {
     expect(find.text('Сон'), findsOneWidget);
     expect(find.text('Дашборд'), findsWidgets); // tab label + screen title
     expect(find.text('Инсайты'), findsOneWidget);
+  });
+
+  testWidgets('canceling sign-out keeps the only unsent sleep entry', (
+    tester,
+  ) async {
+    final settings = await tester.runAsync(() async {
+      await SleepRepository(db).saveEntry(
+        sleepStart: DateTime.utc(2026, 12, 3, 22),
+        sleepEnd: DateTime.utc(2026, 12, 4, 6),
+        source: SleepSource.manual,
+      );
+      return SettingsRepository(db).get();
+    });
+    await tester.pumpWidget(app(token: 'test-token', settings: settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+    final signOut = find.text('Выйти из аккаунта');
+    await tester.scrollUntilVisible(
+      signOut,
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Выйти'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('записи (1)'), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(find.text('Настройки'), findsOneWidget);
+    expect(await db.pendingEntryCount(), 1);
   });
 
   testWidgets('signed-out user sees the login screen', (tester) async {
