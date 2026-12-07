@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_tracker/data/local/app_database.dart';
+import 'package:life_tracker/data/local/tables.dart';
 import 'package:life_tracker/data/providers.dart';
 import 'package:life_tracker/data/remote/token_storage.dart';
 import 'package:life_tracker/data/repositories/checkin_repository.dart';
@@ -16,7 +19,7 @@ void main() {
   late FakeAdapter adapter;
 
   /// Real providers and database, fake server.
-  SyncService serviceWith(ResponseBody Function(RequestOptions) respond) {
+  SyncService serviceWith(FutureOr<ResponseBody> Function(RequestOptions) respond) {
     adapter = FakeAdapter(respond);
     container.read(dioProvider).httpClientAdapter = adapter;
     return container.read(syncServiceProvider);
@@ -57,6 +60,54 @@ void main() {
     expect(await checkins().pendingSync(), isEmpty);
     final push = adapter.requests.firstWhere((r) => r.path == '/sync/push');
     expect((push.data as Map)['checkins'], hasLength(1));
+  });
+
+  test('uploads a rating edited while the previous push is in flight', () async {
+    final firstPushStarted = Completer<void>();
+    final allowFirstResponse = Completer<void>();
+    final ratings = <int>[];
+    late Map<String, dynamic> serverEntry;
+    final sync = serviceWith((options) async {
+      if (options.path == '/sync/push') {
+        final entries = options.data['sleep_entries'] as List;
+        serverEntry = entries.single as Map<String, dynamic>;
+        ratings.add(serverEntry['quality'] as int);
+        if (ratings.length == 1) {
+          firstPushStarted.complete();
+          await allowFirstResponse.future;
+        }
+        return json({'applied': 1, 'skipped': 0}, 200);
+      }
+      return json({
+        'checkins': [],
+        'sleep_entries': [serverEntry],
+        'cursor': 'cursor-${ratings.length}',
+        'has_more': false,
+      }, 200);
+    });
+    final sleep = container.read(sleepRepositoryProvider);
+    await sleep.saveEntry(
+      sleepStart: DateTime.utc(2026, 12, 3, 22),
+      sleepEnd: DateTime.utc(2026, 12, 4, 6),
+      source: SleepSource.manual,
+      quality: 6,
+    );
+
+    final first = sync.syncNow();
+    await firstPushStarted.future;
+    final entry = (await sleep.pendingSync()).single;
+    await sleep.saveQuality(id: entry.id, quality: 9);
+    final afterEdit = sync.syncNow();
+    final onResume = sync.syncNow();
+    allowFirstResponse.complete();
+
+    expect(await Future.wait([first, afterEdit, onResume]), [true, true, true]);
+    expect(ratings, [6, 9]);
+    expect(adapter.requests.map((request) => request.path), [
+      '/sync/push', '/sync/pull', '/sync/push', '/sync/pull',
+    ]);
+    expect(await sleep.pendingSync(), isEmpty);
+    expect((await db.select(db.sleepEntries).getSingle()).quality, 9);
   });
 
   test('pulls server check-ins and remembers the cursor', () async {

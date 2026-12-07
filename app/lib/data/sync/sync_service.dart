@@ -28,21 +28,28 @@ class SyncService {
   static const _batchSize = 500; // the server accepts at most 500 per push
 
   Future<bool>? _running;
+  bool _syncRequested = false;
 
   /// Returns false if the server couldn't be reached. Nothing is lost:
   /// unsent rows keep needsSync and go out on the next sync.
   Future<bool> syncNow() {
-    // One sync at a time: a call during a running sync shares its result.
-    return _running ??= _run().whenComplete(() => _running = null);
+    _syncRequested = true;
+    return _running ??= _run();
   }
 
   Future<bool> _run() async {
     try {
-      await _push();
-      await _pull();
+      // Saves during a network request need another pass over the local queue.
+      do {
+        _syncRequested = false;
+        await _push();
+        await _pull();
+      } while (_syncRequested);
       return true;
     } on DioException {
       return false; // offline, server down, or rejected: try again later
+    } finally {
+      _running = null;
     }
   }
 

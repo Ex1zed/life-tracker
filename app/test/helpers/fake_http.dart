@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,7 +8,7 @@ import 'package:dio/dio.dart';
 class FakeAdapter implements HttpClientAdapter {
   FakeAdapter(this.respond);
 
-  final ResponseBody Function(RequestOptions options) respond;
+  final FutureOr<ResponseBody> Function(RequestOptions options) respond;
   final requests = <RequestOptions>[];
 
   @override
