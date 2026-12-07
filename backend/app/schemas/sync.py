@@ -78,7 +78,10 @@ class SyncPushRequest(BaseModel):
 
 class SyncPushResult(BaseModel):
     applied: int = Field(description="Records saved on the server")
-    skipped: int = Field(description="Records ignored: the server already has a newer version")
+    skipped: int = Field(description="Records ignored because they are stale or locked")
+    locked_checkins: list[CheckinOut] = Field(
+        default_factory=list, description="Saved versions of check-ins whose edits were rejected"
+    )
 
 
 class SyncPullResult(BaseModel):

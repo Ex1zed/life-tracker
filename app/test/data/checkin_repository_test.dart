@@ -21,22 +21,24 @@ void main() {
     String date = '2026-11-06',
     int mood = 3,
     required DateTime updatedAt,
-  }) =>
-      CheckinDto(
-        id: id,
-        date: date,
-        mood: mood,
-        energy: 3,
-        productivity: 3,
-        note: null,
-        createdAt: updatedAt,
-        updatedAt: updatedAt,
-        deletedAt: null,
-      );
+  }) => CheckinDto(
+    id: id,
+    date: date,
+    mood: mood,
+    energy: 3,
+    productivity: 3,
+    note: null,
+    createdAt: updatedAt,
+    updatedAt: updatedAt,
+    deletedAt: null,
+  );
 
   test('creates a check-in for a new date', () async {
     await repo.saveForDate(
-      date: '2026-11-06', mood: 7, energy: 5, productivity: 8,
+      date: '2026-11-06',
+      mood: 7,
+      energy: 5,
+      productivity: 8,
     );
 
     final saved = await repo.getForDate('2026-11-06');
@@ -47,13 +49,20 @@ void main() {
 
   test('second save on the same date updates the same row', () async {
     await repo.saveForDate(
-      date: '2026-11-06', mood: 7, energy: 5, productivity: 8,
+      date: '2026-11-06',
+      mood: 7,
+      energy: 5,
+      productivity: 8,
     );
     final first = await repo.getForDate('2026-11-06');
 
     clock = clock.add(const Duration(hours: 2));
     await repo.saveForDate(
-      date: '2026-11-06', mood: 4, energy: 3, productivity: 6, note: 'tired',
+      date: '2026-11-06',
+      mood: 4,
+      energy: 3,
+      productivity: 6,
+      note: 'tired',
     );
 
     final rows = await db.select(db.dailyCheckins).get();
@@ -65,9 +74,41 @@ void main() {
     expect(rows.single.updatedAt, clock);
   });
 
+  test('locks scores and notes exactly 24h after the first save', () async {
+    Future<void> save(String note, int mood) => repo.saveForDate(
+      date: '2026-11-06',
+      mood: mood,
+      energy: 5,
+      productivity: 8,
+      note: note,
+    );
+
+    final createdAt = clock;
+    await save('first', 7);
+    clock = createdAt.add(const Duration(hours: 23, minutes: 59));
+    await save('still editable', 8);
+    await repo.markSynced(await repo.pendingSync());
+
+    clock = createdAt.add(const Duration(hours: 24));
+    await expectLater(
+      save('too late', 1),
+      throwsA(isA<CheckinLockedException>()),
+    );
+
+    final saved = (await repo.getForDate('2026-11-06'))!;
+    expect(saved.createdAt, createdAt);
+    expect(saved.note, 'still editable');
+    expect(saved.mood, 8);
+    expect(await repo.pendingSync(), isEmpty);
+  });
+
   test('blank note is stored as null', () async {
     await repo.saveForDate(
-      date: '2026-11-06', mood: 7, energy: 5, productivity: 8, note: '   ',
+      date: '2026-11-06',
+      mood: 7,
+      energy: 5,
+      productivity: 8,
+      note: '   ',
     );
 
     final saved = await repo.getForDate('2026-11-06');
@@ -88,7 +129,10 @@ void main() {
 
   test('saving marks the check-in as pending sync', () async {
     await repo.saveForDate(
-      date: '2026-11-06', mood: 7, energy: 5, productivity: 8,
+      date: '2026-11-06',
+      mood: 7,
+      energy: 5,
+      productivity: 8,
     );
 
     final pending = await repo.pendingSync();
@@ -97,7 +141,10 @@ void main() {
 
   test('markSynced clears the flag', () async {
     await repo.saveForDate(
-      date: '2026-11-06', mood: 7, energy: 5, productivity: 8,
+      date: '2026-11-06',
+      mood: 7,
+      energy: 5,
+      productivity: 8,
     );
 
     await repo.markSynced(await repo.pendingSync());
@@ -107,13 +154,19 @@ void main() {
 
   test('a row edited during the push stays pending', () async {
     await repo.saveForDate(
-      date: '2026-11-06', mood: 7, energy: 5, productivity: 8,
+      date: '2026-11-06',
+      mood: 7,
+      energy: 5,
+      productivity: 8,
     );
     final pushed = await repo.pendingSync();
 
     clock = clock.add(const Duration(minutes: 1));
     await repo.saveForDate(
-      date: '2026-11-06', mood: 2, energy: 5, productivity: 8,
+      date: '2026-11-06',
+      mood: 2,
+      energy: 5,
+      productivity: 8,
     );
     await repo.markSynced(pushed);
 
@@ -130,12 +183,15 @@ void main() {
 
   test('applyRemote adopts the server id for the same date', () async {
     await repo.saveForDate(
-      date: '2026-11-06', mood: 7, energy: 5, productivity: 8,
+      date: '2026-11-06',
+      mood: 7,
+      energy: 5,
+      productivity: 8,
     );
 
-    await repo.applyRemote(
-      [remote(mood: 4, updatedAt: clock.add(const Duration(hours: 1)))],
-    );
+    await repo.applyRemote([
+      remote(mood: 4, updatedAt: clock.add(const Duration(hours: 1))),
+    ]);
 
     final rows = await db.select(db.dailyCheckins).get();
     expect(rows, hasLength(1));
@@ -145,12 +201,15 @@ void main() {
 
   test('applyRemote keeps a newer local edit that is not pushed yet', () async {
     await repo.saveForDate(
-      date: '2026-11-06', mood: 7, energy: 5, productivity: 8,
+      date: '2026-11-06',
+      mood: 7,
+      energy: 5,
+      productivity: 8,
     );
 
-    await repo.applyRemote(
-      [remote(mood: 4, updatedAt: clock.subtract(const Duration(hours: 1)))],
-    );
+    await repo.applyRemote([
+      remote(mood: 4, updatedAt: clock.subtract(const Duration(hours: 1))),
+    ]);
 
     final saved = await repo.getForDate('2026-11-06');
     expect(saved!.mood, 7);

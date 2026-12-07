@@ -30,8 +30,8 @@ class SyncService {
   Future<bool>? _running;
   bool _syncRequested = false;
 
-  /// Returns false if the server couldn't be reached. Nothing is lost:
-  /// unsent rows keep needsSync and go out on the next sync.
+  /// If the server cannot be reached, unsent rows stay pending for next time.
+  /// Expired edits explicitly rejected by the server are reconciled instead.
   Future<bool> syncNow() {
     _syncRequested = true;
     return _running ??= _run();
@@ -60,8 +60,10 @@ class SyncService {
         start,
         min(start + _batchSize, pending.length),
       );
-      await _api.pushChanges(checkins: batch.map(CheckinDto.fromRow).toList());
-      await _checkins.markSynced(batch);
+      final locked = await _api.pushChanges(
+        checkins: batch.map(CheckinDto.fromRow).toList(),
+      );
+      await _checkins.markSynced(batch, lockedCheckins: locked);
     }
 
     final pendingSleep = await _sleepEntries.pendingSync();

@@ -1,13 +1,22 @@
 import datetime as dt
 
+import pytest
 from sqlalchemy import select
 
 from app.models import DailyCheckin
+from app.services import sync as sync_service
 
 URL = "/api/v1/sync/push"
 ID = "11111111-1111-1111-1111-111111111111"
 OTHER_DEVICE_ID = "22222222-2222-2222-2222-222222222222"
 
+
+
+@pytest.fixture(autouse=True)
+def sync_clock(monkeypatch):
+    clock = [dt.datetime(2026, 11, 20, 16)]
+    monkeypatch.setattr(sync_service, "utc_now", lambda: clock[0])
+    return clock
 
 def checkin(**overrides) -> dict:
     data = {
@@ -89,3 +98,41 @@ def test_times_are_stored_in_utc(client, db_session, auth_headers):
 
 def test_push_requires_sign_in(client):
     assert push(client, {}, checkin()).status_code == 401
+def test_checkin_locks_at_24_hours_from_creation(
+    client, db_session, auth_headers, sync_clock
+):
+    push(client, auth_headers, checkin(note="first"))
+    sync_clock[0] = dt.datetime(2026, 11, 21, 9, 59, 59)
+    accepted = push(client, auth_headers, checkin(
+        note="last saved", updated_at="2026-11-21T09:59:59Z",
+    ))
+    assert accepted.json()["applied"] == 1
+
+    sync_clock[0] = dt.datetime(2026, 11, 21, 10)
+    rejected = push(client, auth_headers, checkin(
+        id=OTHER_DEVICE_ID, mood=1, note="overwrite",
+        created_at="2026-11-21T10:00:00Z",
+        updated_at="2026-11-21T10:00:00Z",
+        deleted_at="2026-11-21T10:00:00Z",
+    ))
+    body = rejected.json()
+    assert body["applied"] == 0
+    assert body["skipped"] == 1
+    assert body["locked_checkins"][0]["id"] == ID
+    assert body["locked_checkins"][0]["note"] == "last saved"
+    assert body["locked_checkins"][0]["deleted_at"] is None
+    row = saved(db_session)[0]
+    assert row.created_at == dt.datetime(2026, 11, 20, 10)
+    assert row.mood == 7
+
+
+def test_server_clock_rejects_backdated_edit_but_accepts_first_offline_upload(
+    client, auth_headers, sync_clock
+):
+    sync_clock[0] = dt.datetime(2026, 11, 22, 10)
+    assert push(client, auth_headers, checkin()).json()["applied"] == 1
+    assert push(client, auth_headers, checkin()).json() == {"applied": 0, "skipped": 1}
+    rejected = push(client, auth_headers, checkin(
+        note="backdated edit", updated_at="2026-11-20T11:00:00Z",
+    ))
+    assert rejected.json()["locked_checkins"][0]["note"] is None

@@ -1,19 +1,22 @@
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import DailyCheckin, SleepEntry
+from app.models.common import utc_now
 from app.schemas.sync import CheckinIn, SleepEntryIn
 
 PULL_LIMIT = 500
+CHECKIN_EDIT_WINDOW = timedelta(hours=24)
 
 
 @dataclass
 class PushResult:
     applied: int = 0
     skipped: int = 0
+    locked_checkins: dict[str, DailyCheckin] = field(default_factory=dict)
 
 
 @dataclass
@@ -39,7 +42,7 @@ def from_db_time(value: datetime | None) -> datetime | None:
 
 
 def push_checkins(db: Session, user_id: str, items: list[CheckinIn]) -> PushResult:
-    """Saves check-ins from a device. One check-in per date; the latest change wins."""
+    """Saves check-ins from a device; existing entries lock after 24 hours."""
     result = PushResult()
 
     for item in items:
@@ -53,6 +56,7 @@ def push_checkins(db: Session, user_id: str, items: list[CheckinIn]) -> PushResu
             )
         )
 
+        now = utc_now()
         if existing is None:
             if db.get(DailyCheckin, item.id) is not None:
                 # This id already belongs to another user's row: never touch it.
@@ -67,15 +71,31 @@ def push_checkins(db: Session, user_id: str, items: list[CheckinIn]) -> PushResu
                     energy=item.energy,
                     productivity=item.productivity,
                     note=item.note,
-                    created_at=to_db_time(item.created_at),
-                    updated_at=updated_at,
+                    # Never let a device with a fast clock extend the window.
+                    created_at=min(to_db_time(item.created_at), now),
+                    updated_at=min(updated_at, now),
                     deleted_at=to_db_time(item.deleted_at),
                 )
             )
             # Write now, so a second item with the same date in this batch finds it.
             db.flush()
             result.applied += 1
-        elif updated_at > existing.updated_at:
+            continue
+
+        deadline = existing.created_at + CHECKIN_EDIT_WINDOW
+        if max(now, updated_at) >= deadline:
+            # Never use the incoming created_at to extend the original window.
+            # Return the saved row even when the pull cursor already passed it.
+            result.skipped += 1
+            if (
+                item.mood != existing.mood
+                or item.energy != existing.energy
+                or item.productivity != existing.productivity
+                or item.note != existing.note
+                or to_db_time(item.deleted_at) != existing.deleted_at
+            ):
+                result.locked_checkins[existing.id] = existing
+        elif (updated_at := min(updated_at, now)) > existing.updated_at:
             existing.mood = item.mood
             existing.energy = item.energy
             existing.productivity = item.productivity

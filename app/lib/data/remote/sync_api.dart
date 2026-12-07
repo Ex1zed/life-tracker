@@ -26,16 +26,23 @@ class SyncApi {
 
   final Dio _dio;
 
-  Future<void> pushChanges({
+  /// Server versions of check-ins whose edit window has expired.
+  Future<List<CheckinDto>> pushChanges({
     List<CheckinDto> checkins = const [],
     List<SleepEntryDto> sleepEntries = const [],
-  }) => _dio.post(
-    '/sync/push',
-    data: {
-      'checkins': [for (final item in checkins) item.toJson()],
-      'sleep_entries': [for (final item in sleepEntries) item.toJson()],
-    },
-  );
+  }) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/sync/push',
+      data: {
+        'checkins': [for (final item in checkins) item.toJson()],
+        'sleep_entries': [for (final item in sleepEntries) item.toJson()],
+      },
+    );
+    return [
+      for (final item in response.data?['locked_checkins'] as List? ?? const [])
+        CheckinDto.fromJson(item as Map<String, dynamic>),
+    ];
+  }
 
   Future<PulledChanges> pullChanges({String? since}) async {
     final response = await _dio.get<Map<String, dynamic>>(
