@@ -1,3 +1,7 @@
+import 'package:life_tracker/features/settings/settings_providers.dart';
+
+import '../helpers/test_settings.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_tracker/core/dates.dart';
@@ -77,6 +81,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            settingsProvider.overrideWith(
+              (ref) => Stream.value(testSettings(today, goal: 450)),
+            ),
             weeklyReportCacheProvider.overrideWithValue(
               MemoryWeeklyReportCache(),
             ),
@@ -125,6 +132,7 @@ void main() {
       );
       await tester.tap(find.text('Проанализировать'));
       await tester.pumpAndSettle();
+      expect(sent!['sleep_goal_minutes'], 450);
       expect(sent!['first_weekday'], DateTime.tuesday);
       final rows = sent!['days'] as List;
       expect(rows, hasLength(7));

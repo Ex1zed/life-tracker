@@ -15,7 +15,8 @@ OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 Score = Annotated[int, Field(ge=1, le=10, strict=True)]
 DayNumber = Annotated[int, Field(ge=1, le=7, strict=True)]
 SleepMinutes = Annotated[int, Field(ge=1, le=1440, strict=True)]
-SHORT_NIGHT = 7 * 60
+SleepGoalMinutes = Annotated[int, Field(ge=240, le=720, multiple_of=30, strict=True)]
+LEGACY_SLEEP_GOAL = 7 * 60
 logger = logging.getLogger("uvicorn.error")
 
 
@@ -43,6 +44,7 @@ class InsightDay(BaseModel):
 
 class WeeklyStats(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    sleep_goal_minutes: SleepGoalMinutes = LEGACY_SLEEP_GOAL
     first_weekday: DayNumber
     days: Annotated[list[InsightDay], Field(min_length=7, max_length=7)]
 
@@ -57,20 +59,22 @@ class WeeklyStats(BaseModel):
 
 def sleep_evidence(stats: WeeklyStats) -> dict:
     paired = [d for d in stats.days if d.sleep_minutes is not None and d.energy is not None]
-    short = [d for d in paired if d.sleep_minutes < SHORT_NIGHT]
-    other = [d for d in paired if d.sleep_minutes >= SHORT_NIGHT]
+    goal = stats.sleep_goal_minutes
+    short = [d for d in paired if d.sleep_minutes < goal]
+    other = [d for d in paired if d.sleep_minutes >= goal]
     evidence = {
         "paired_days": len(paired),
-        "under_7h_days": [d.day for d in short],
-        "at_least_7h_days": [d.day for d in other],
+        "sleep_goal_minutes": goal,
+        "below_goal_days": [d.day for d in short],
+        "goal_met_days": [d.day for d in other],
         "group_comparison": None,
     }
     # A single night can be an observation, but not a group trend.
     if len(short) >= 2 and len(other) >= 2:
         evidence["group_comparison"] = {
             field: {
-                "under_7h_mean": round(sum(getattr(d, field) for d in short) / len(short), 1),
-                "at_least_7h_mean": round(sum(getattr(d, field) for d in other) / len(other), 1),
+                "below_goal_mean": round(sum(getattr(d, field) for d in short) / len(short), 1),
+                "goal_met_mean": round(sum(getattr(d, field) for d in other) / len(other), 1),
             }
             for field in ("mood", "energy", "productivity")
         }
@@ -96,6 +100,7 @@ class WeeklyAnalysis(BaseModel):
     note_context: Annotated[str, Field(max_length=400)] | None = None
     model_used: bool = True
     headline: str
+    sleep_goal_minutes: SleepGoalMinutes = LEGACY_SLEEP_GOAL
     comparison: SleepComparison | None = None
     recommendations: list[str]
     day_example: str | None = None
@@ -145,15 +150,27 @@ def note_context(stats: WeeklyStats, choice: AnalysisChoice) -> str | None:
     )
 
 
+def format_sleep_goal(minutes: int) -> str:
+    hours, remainder = divmod(minutes, 60)
+    return f"{hours} ч {remainder} мин" if remainder else f"{hours} ч"
+
+
+INSUFFICIENT_COMPARISON = (
+    "Пока мало дней для сравнения. Нужно хотя бы по два дня с чек-ином "
+    "и сном в каждой группе: ниже цели и на уровне цели или выше."
+)
+
+
 def build_report_sections(evidence: dict, choice: AnalysisChoice):
     groups = evidence["group_comparison"]
+    goal = format_sleep_goal(evidence["sleep_goal_minutes"])
     context_step = (
         "В заметке отмечайте, если день был особенно загруженным. "
         "Так будет проще увидеть, что чаще совпадает с нагрузкой, а что — с коротким сном."
     )
     if groups is None:
         return (
-            "Пока мало дней со сном и чек-ином, чтобы сравнить короткие и более длинные ночи.",
+            INSUFFICIENT_COMPARISON,
             None,
             [
                 "В ближайшие три дня отмечайте и сон, и дневные оценки. "
@@ -166,17 +183,17 @@ def build_report_sections(evidence: dict, choice: AnalysisChoice):
     rows = [
         MetricComparison(
             metric=metric,
-            short_average=scores["under_7h_mean"],
-            long_average=scores["at_least_7h_mean"],
+            short_average=scores["below_goal_mean"],
+            long_average=scores["goal_met_mean"],
         )
         for metric, scores in groups.items()
     ]
     lower = [METRICS[r.metric] for r in rows if r.short_average < r.long_average]
     higher = [METRICS[r.metric] for r in rows if r.short_average > r.long_average]
     if len(lower) == len(rows):
-        headline = "После ночей короче 7 часов все три оценки были ниже."
+        headline = f"После ночей короче {goal} все три оценки были ниже."
     elif len(higher) == len(rows):
-        headline = "После ночей короче 7 часов все три оценки были выше."
+        headline = f"После ночей короче {goal} все три оценки были выше."
     elif not lower and not higher:
         headline = "Средние оценки в двух группах совпали."
     else:
@@ -188,7 +205,7 @@ def build_report_sections(evidence: dict, choice: AnalysisChoice):
             details.append(names(lower) + " — ниже")
         if higher:
             details.append(names(higher) + " — выше")
-        headline = "После коротких ночей: " + "; ".join(details) + "."
+        headline = f"После ночей короче {goal}: " + "; ".join(details) + "."
     if lower:
         experiment = (
             "В три вечера закончите работу на 30 минут раньше обычного. "
@@ -207,8 +224,8 @@ def build_report_sections(evidence: dict, choice: AnalysisChoice):
     return (
         headline,
         SleepComparison(
-            short_days=len(evidence["under_7h_days"]),
-            long_days=len(evidence["at_least_7h_days"]),
+            short_days=len(evidence["below_goal_days"]),
+            long_days=len(evidence["goal_met_days"]),
             metrics=rows,
         ),
         [experiment, context_step],
@@ -217,6 +234,7 @@ def build_report_sections(evidence: dict, choice: AnalysisChoice):
 
 def render_weekly_analysis(stats: WeeklyStats, choice: AnalysisChoice) -> WeeklyAnalysis:
     evidence = sleep_evidence(stats)
+    goal = format_sleep_goal(stats.sleep_goal_minutes)
     groups = evidence["group_comparison"]
     paired = [d for d in stats.days if d.sleep_minutes is not None and d.energy is not None]
     day = next((d for d in paired if d.day == choice.highlight_day), None)
@@ -238,23 +256,23 @@ def render_weekly_analysis(stats: WeeklyStats, choice: AnalysisChoice) -> Weekly
         )
     day_example = parts[0] if parts else None
     if groups is None:
-        parts.append("Пока мало дней со сном и чек-ином, чтобы сравнить короткие и более длинные ночи.")
+        parts.append(INSUFFICIENT_COMPARISON)
     else:
         metric = groups[choice.focus]
-        short = metric["under_7h_mean"]
-        other = metric["at_least_7h_mean"]
+        short = metric["below_goal_mean"]
+        other = metric["goal_met_mean"]
         direction = "ниже" if short < other else "выше" if short > other else "такой же"
         parts.append(
-            f"После сна короче 7 ч средняя оценка «{METRICS[choice.focus]}» была "
+            f"После сна короче {goal} средняя оценка «{METRICS[choice.focus]}» была "
             f"{direction}: {format_score(short)} против {format_score(other)} "
-            "после сна от 7 ч."
+            f"после сна от {goal}."
         )
 
         other_metrics = []
         for field, scores in groups.items():
             if field == choice.focus:
                 continue
-            before, after = scores["under_7h_mean"], scores["at_least_7h_mean"]
+            before, after = scores["below_goal_mean"], scores["goal_met_mean"]
             status = "ниже" if before < after else "выше" if before > after else "без разницы"
             other_metrics.append(f"{METRICS[field]} — {status}")
         parts.append("После коротких ночей также: " + "; ".join(other_metrics) + ".")
@@ -267,6 +285,7 @@ def render_weekly_analysis(stats: WeeklyStats, choice: AnalysisChoice) -> Weekly
     headline, comparison, recommendations = build_report_sections(evidence, choice)
     return WeeklyAnalysis(
         headline=headline,
+        sleep_goal_minutes=stats.sleep_goal_minutes,
         comparison=comparison,
         recommendations=recommendations,
         day_example=day_example,

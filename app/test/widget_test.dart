@@ -1,5 +1,5 @@
 import 'package:drift/native.dart';
-import 'package:flutter/widgets.dart' show Scrollable;
+import 'package:flutter/widgets.dart' show Scrollable, SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_tracker/data/local/app_database.dart';
@@ -60,7 +60,11 @@ void main() {
   tearDown(() => db.close());
 
   /// The real app with a memory DB, a memory token store and no network.
-  ProviderScope app({String? token, UserSettings? settings}) => ProviderScope(
+  ProviderScope app({
+    String? token,
+    UserSettings? settings,
+    bool liveSettings = false,
+  }) => ProviderScope(
     overrides: [
       appDatabaseProvider.overrideWithValue(db),
       checkinRepositoryProvider.overrideWithValue(_NoCheckinStream(db)),
@@ -84,10 +88,11 @@ void main() {
       sleepEntriesProvider.overrideWith(
         (ref) => Stream.value(const <SleepEntry>[]),
       ),
-      settingsProvider.overrideWith(
-        (ref) =>
-            settings == null ? const Stream.empty() : Stream.value(settings),
-      ),
+      if (!liveSettings)
+        settingsProvider.overrideWith(
+          (ref) =>
+              settings == null ? const Stream.empty() : Stream.value(settings),
+        ),
       myEmailProvider.overrideWith((ref) async => 'test@example.com'),
     ],
     child: const LifeTrackerApp(),
@@ -133,6 +138,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Настройки'), findsOneWidget);
     expect(await db.pendingEntryCount(), 1);
+  });
+
+  testWidgets('sets the sleep goal in Settings and opens Insights', (
+    tester,
+  ) async {
+    await tester.runAsync(() => SettingsRepository(db).get());
+    await tester.pumpWidget(app(token: 'test-token', liveSettings: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+    final tile = find.text('Цель сна');
+    await tester.ensureVisible(tile);
+    expect(find.text('8 ч'), findsOneWidget);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    final choice = find.text('7 ч 30 мин');
+    await tester.ensureVisible(choice);
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    expect(find.text('7 ч 30 мин'), findsOneWidget);
+    expect((await SettingsRepository(db).get()).sleepGoalMinutes, 450);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Инсайты').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Итоги недели'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('signed-out user sees the login screen', (tester) async {

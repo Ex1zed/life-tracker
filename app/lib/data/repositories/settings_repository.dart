@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/sleep_goal.dart';
 import '../local/app_database.dart';
 
 /// The single settings row of the signed-in user.
@@ -47,6 +48,13 @@ class SettingsRepository {
   Future<void> setBedtime(int minutes) {
     _checkMinutes(minutes);
     return _update(SettingsCompanion(bedtime: Value(minutes)));
+  }
+
+  Future<void> setSleepGoalMinutes(int minutes) {
+    if (!sleepGoalOptions.contains(minutes)) {
+      throw ArgumentError.value(minutes, 'minutes', 'Unsupported sleep goal');
+    }
+    return _update(SettingsCompanion(sleepGoalMinutes: Value(minutes)));
   }
 
   /// Wind-down duration before bedtime.

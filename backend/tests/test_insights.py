@@ -46,7 +46,7 @@ def test_sends_only_week_metrics_to_loopback(monkeypatch, client):
         data = json.loads(body["prompt"].split("\nДанные: ")[-1])
         assert data == insights.WeeklyStats.model_validate(STATS).model_dump()
         assert '"paired_days": 4' in body["prompt"]
-        assert '"under_7h_mean": 5.0, "at_least_7h_mean": 7.0' in body["prompt"]
+        assert '"below_goal_mean": 5.0, "goal_met_mean": 7.0' in body["prompt"]
         return httpx.Response(200, json={
             "done": True,
             "response": '{"focus":"energy","highlight_day":1,"next_focus":"duration"}',
@@ -63,7 +63,8 @@ def test_sends_only_week_metrics_to_loopback(monkeypatch, client):
     assert "Вторник: сон 6 ч 20 мин, энергия — 4 из 10." in summary
     assert "ниже: 5 против 7" in summary
     report = response.json()
-    assert report["headline"] == "После ночей короче 7 часов все три оценки были ниже."
+    assert report["headline"] == "После ночей короче 7 ч все три оценки были ниже."
+    assert report["sleep_goal_minutes"] == 420  # older clients omit the goal
     comparison = report["comparison"]
     assert (comparison["short_days"], comparison["long_days"]) == (2, 2)
     assert comparison["metrics"] == [
@@ -105,8 +106,8 @@ def test_comparison_ignores_missing_scores_and_requires_two_in_each_group():
     with_one_short = {**STATS, "days": [{"day": 1}, *rows[1:]]}
     evidence = insights.sleep_evidence(insights.WeeklyStats.model_validate(with_one_short))
     assert evidence["paired_days"] == 3
-    assert evidence["under_7h_days"] == [2]
-    assert evidence["at_least_7h_days"] == [3, 4]
+    assert evidence["below_goal_days"] == [2]
+    assert evidence["goal_met_days"] == [3, 4]
     assert evidence["group_comparison"] is None
     choice = insights.AnalysisChoice(focus="energy", highlight_day=2, next_focus="quality")
     report = insights.render_weekly_analysis(insights.WeeklyStats.model_validate(with_one_short), choice)
@@ -190,3 +191,33 @@ def test_model_cannot_invent_a_note():
 def test_disabled_and_cloud_models_are_rejected(monkeypatch, client, model):
     monkeypatch.setenv("OLLAMA_INSIGHTS_MODEL", model)
     assert client.post("/api/v1/insights/weekly", json=STATS).status_code == 503
+
+@pytest.mark.parametrize("goal", [0, 239, 470, 721, "480"])
+def test_weekly_stats_rejects_an_invalid_goal(client, goal):
+    assert client.post("/api/v1/insights/weekly", json={
+        **STATS, "sleep_goal_minutes": goal,
+    }).status_code == 422
+
+
+def test_goal_groups_include_exact_goal_and_exclude_missing_nights():
+    stats = insights.WeeklyStats.model_validate({
+        **STATS,
+        "sleep_goal_minutes": 450,
+        "days": [
+            {"day": 1, "mood": 5, "energy": 4, "productivity": 5, "sleep_minutes": 449},
+            {"day": 2, "mood": 4, "energy": 6, "productivity": 5, "sleep_minutes": 420},
+            {"day": 3, "mood": 8, "energy": 9, "productivity": 8, "sleep_minutes": 450},
+            {"day": 4, "mood": 9, "energy": 7, "productivity": 8, "sleep_minutes": 480},
+            *STATS["days"][4:],
+        ],
+    })
+    evidence = insights.sleep_evidence(stats)
+    assert evidence["below_goal_days"] == [1, 2]
+    assert evidence["goal_met_days"] == [3, 4]
+    report = insights.render_weekly_analysis(
+        stats, insights.AnalysisChoice(focus="energy", highlight_day=1, next_focus="duration"),
+    )
+    assert report.sleep_goal_minutes == 450
+    assert "короче 7 ч 30 мин" in report.headline
+    assert "5 против 8" in report.summary
+    assert "от 7 ч 30 мин" in report.summary

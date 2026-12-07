@@ -72,7 +72,12 @@ String weeklyAnalysisError(Object error) {
 }
 
 class WeeklyAnalysisCard extends ConsumerWidget {
-  const WeeklyAnalysisCard({super.key, required this.days});
+  const WeeklyAnalysisCard({
+    super.key,
+    required this.days,
+    required this.sleepGoalMinutes,
+  });
+  final int sleepGoalMinutes;
 
   final List<InsightDay> days;
 
@@ -83,7 +88,7 @@ class WeeklyAnalysisCard extends ConsumerWidget {
     return _AnalysisRequest(
       analyze: ref.watch(weeklyAnalyzerProvider),
       cache: ref.watch(weeklyReportCacheProvider),
-      input: WeeklyReportInput(days),
+      input: WeeklyReportInput(days, sleepGoalMinutes),
       hasNotes: hasNotes,
       eligible: count >= 3 || hasNotes,
     );

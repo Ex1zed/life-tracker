@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/sleep_goal.dart';
 import '../../data/local/app_database.dart';
 import '../../data/providers.dart';
 import '../auth/auth_controller.dart';
@@ -42,6 +43,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final minutes = await _pickTime(s.bedtime);
     if (minutes == null || !mounted) return;
     await ref.read(settingsRepositoryProvider).setBedtime(minutes);
+  }
+
+  Future<void> _changeSleepGoal(UserSettings settings) async {
+    final minutes = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Цель сна'),
+        children: [
+          RadioGroup<int>(
+            groupValue: settings.sleepGoalMinutes,
+            onChanged: (value) => Navigator.pop(context, value),
+            child: Column(
+              children: [
+                for (final minutes in sleepGoalOptions)
+                  RadioListTile<int>(
+                    value: minutes,
+                    title: Text(formatSleepGoal(minutes)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (minutes == null || !mounted) return;
+    await ref.read(settingsRepositoryProvider).setSleepGoalMinutes(minutes);
   }
 
   Future<void> _changeWindDown(UserSettings s) async {
@@ -222,6 +249,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
+                    ListTile(
+                      leading: const Icon(Icons.flag_outlined),
+                      title: const Text('Цель сна'),
+                      trailing: Text(
+                        formatSleepGoal(s.sleepGoalMinutes),
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      onTap: () => _changeSleepGoal(s),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
                     ListTile(
                       leading: const Icon(Icons.bedtime_outlined),
                       title: const Text('Время отбоя'),

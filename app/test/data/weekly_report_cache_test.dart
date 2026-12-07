@@ -22,6 +22,7 @@ void main() {
           headline: 'A report',
           recommendations: ['One', 'Two'],
           modelUsed: false,
+          sleepGoalMinutes: 450,
           comparison: WeekComparison(3, 4, {
             'mood': (5, 6),
             'energy': (4, 7),

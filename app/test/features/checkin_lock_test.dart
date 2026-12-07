@@ -1,3 +1,7 @@
+import 'package:life_tracker/features/settings/settings_providers.dart';
+
+import '../helpers/test_settings.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_tracker/core/dates.dart';
@@ -106,6 +110,9 @@ void main() {
       ProviderScope(
         overrides: [
           checkinRepositoryProvider.overrideWithValue(_Checkins(today, entry)),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(testSettings(today, goal: 450)),
+          ),
           weeklyReportCacheProvider.overrideWithValue(
             MemoryWeeklyReportCache(),
           ),

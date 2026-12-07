@@ -13,10 +13,10 @@ import 'weekly_report.dart';
 /// The exact inputs sent to analysis, paired with the local date range.
 /// The cache stores a digest, not a second copy of the input notes.
 class WeeklyReportInput {
-  WeeklyReportInput(List<InsightDay> days)
+  WeeklyReportInput(List<InsightDay> days, this.sleepGoalMinutes)
     : start = toDateKey(days.first.date),
       end = toDateKey(days.last.date),
-      payload = {
+      _weekData = {
         'first_weekday': days.first.date.weekday,
         'days': [
           for (var i = 0; i < days.length; i++) days[i].toModelData(i + 1),
@@ -25,10 +25,16 @@ class WeeklyReportInput {
 
   final String start;
   final String end;
-  final Map<String, Object?> payload;
+  final int sleepGoalMinutes;
+  final Map<String, Object?> _weekData;
+  Map<String, Object?> get payload => {
+    ..._weekData,
+    'sleep_goal_minutes': sleepGoalMinutes,
+  };
 
+  // Keep the original week digest so pre-goal reports still match at 7 hours.
   String get fingerprint =>
-      sha256.convert(utf8.encode(jsonEncode(payload))).toString();
+      sha256.convert(utf8.encode(jsonEncode(_weekData))).toString();
 }
 
 class SavedWeeklyReport {
@@ -69,7 +75,9 @@ class SavedWeeklyReport {
       start == input.start && end == input.end;
 
   bool matches(WeeklyReportInput input) =>
-      samePeriod(input) && fingerprint == input.fingerprint;
+      samePeriod(input) &&
+      report.sleepGoalMinutes == input.sleepGoalMinutes &&
+      fingerprint == input.fingerprint;
 
   Map<String, Object?> toJson() => {
     'start': start,

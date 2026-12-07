@@ -52,11 +52,18 @@ void main() {
 
   const initial = WeeklyReport(
     headline: 'Original report',
+    sleepGoalMinutes: 450,
+    comparison: WeekComparison(2, 2, {
+      'mood': (5, 6),
+      'energy': (4, 7),
+      'productivity': (5, 8),
+    }),
     recommendations: ['One', 'Two'],
     modelUsed: true,
   );
   const updated = WeeklyReport(
     headline: 'Updated report',
+    sleepGoalMinutes: 450,
     recommendations: ['One', 'Two'],
     modelUsed: true,
   );
@@ -64,8 +71,9 @@ void main() {
   Widget page(
     MemoryWeeklyReportCache cache,
     WeeklyAnalyzer? analyze,
-    ValueNotifier<List<InsightDay>> days,
-  ) => ProviderScope(
+    ValueNotifier<List<InsightDay>> days, {
+    int goal = 450,
+  }) => ProviderScope(
     overrides: [
       weeklyReportCacheProvider.overrideWithValue(cache),
       weeklyAnalyzerProvider.overrideWithValue(analyze),
@@ -76,7 +84,8 @@ void main() {
         body: SingleChildScrollView(
           child: ValueListenableBuilder<List<InsightDay>>(
             valueListenable: days,
-            builder: (_, current, _) => WeeklyAnalysisCard(days: current),
+            builder: (_, current, _) =>
+                WeeklyAnalysisCard(days: current, sleepGoalMinutes: goal),
           ),
         ),
       ),
@@ -111,6 +120,11 @@ void main() {
     expect(find.text('Отчёт за 01.12.2026 – 07.12.2026'), findsOneWidget);
     expect(find.textContaining('Данные изменились'), findsNothing);
     expect(calls, 1);
+    await tester.pumpWidget(page(cache, null, days, goal: 480));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Данные изменились'), findsOneWidget);
+    expect(find.text('Меньше 7 ч 30 мин'), findsOneWidget);
+    expect(find.text('7 ч 30 мин и больше'), findsOneWidget);
 
     days.value = week(end: tomorrow);
     await tester.pumpAndSettle();
@@ -147,12 +161,14 @@ void main() {
     expect(find.textContaining('Данные изменились'), findsOneWidget);
     expect(calls, 1);
 
+    await tester.ensureVisible(find.text('Обновить отчёт'));
     await tester.tap(find.text('Обновить отчёт'));
     await tester.pumpAndSettle();
     expect(find.textContaining('неполный отчёт'), findsOneWidget);
     expect(find.text('Original report'), findsOneWidget);
     expect(cache.saved!.report.headline, 'Original report');
 
+    await tester.ensureVisible(find.text('Обновить отчёт'));
     await tester.tap(find.text('Обновить отчёт'));
     await tester.pumpAndSettle();
     days.value = week(quality: 8, note: 'Changed during analysis');
@@ -162,7 +178,10 @@ void main() {
     expect(calls, 3);
     expect(find.text('Updated report'), findsOneWidget);
     expect(find.textContaining('Данные изменились'), findsOneWidget);
-    expect(cache.saved!.matches(WeeklyReportInput(week(quality: 8))), isTrue);
-    expect(cache.saved!.matches(WeeklyReportInput(days.value)), isFalse);
+    expect(
+      cache.saved!.matches(WeeklyReportInput(week(quality: 8), 450)),
+      isTrue,
+    );
+    expect(cache.saved!.matches(WeeklyReportInput(days.value, 450)), isFalse);
   });
 }

@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../checkin/checkin_screen.dart';
 import '../checkin/score_row.dart';
 import '../dashboard/dashboard_providers.dart';
+import '../settings/settings_providers.dart';
 import '../sleep/sleep_quality_editor.dart';
 import 'insight_week.dart';
 import 'weekly_analysis_card.dart';
@@ -113,12 +114,12 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   }
 }
 
-class _WeekReport extends StatelessWidget {
+class _WeekReport extends ConsumerWidget {
   const _WeekReport({required this.days});
   final List<InsightDay> days;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
     final matched = days.where((day) => day.matched).length;
@@ -136,7 +137,19 @@ class _WeekReport extends StatelessWidget {
           style: TextStyle(color: colors.muted),
         ),
         const SizedBox(height: 12),
-        WeeklyAnalysisCard(days: days),
+        ref
+            .watch(settingsProvider)
+            .when(
+              data: (settings) => WeeklyAnalysisCard(
+                days: days,
+                sleepGoalMinutes: settings.sleepGoalMinutes,
+              ),
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, _) => TextButton(
+                onPressed: () => ref.invalidate(settingsProvider),
+                child: const Text('Не удалось загрузить цель сна. Повторить'),
+              ),
+            ),
         const SizedBox(height: 20),
         Text('День за днём', style: theme.textTheme.titleLarge),
         const SizedBox(height: 4),
