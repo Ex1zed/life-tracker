@@ -36,6 +36,15 @@ class WeeklyReport {
     );
   }
 
+  Map<String, Object?> toJson() => {
+    'headline': headline,
+    'recommendations': recommendations,
+    'model_used': modelUsed,
+    if (comparison case final value?) 'comparison': value.toJson(),
+    'day_example': dayExample,
+    'note_context': noteContext,
+  };
+
   final String headline;
   final List<String> recommendations;
   final bool modelUsed;
@@ -83,6 +92,19 @@ class WeekComparison {
     }
     return WeekComparison(short, long, rows);
   }
+
+  Map<String, Object?> toJson() => {
+    'short_days': shortDays,
+    'long_days': longDays,
+    'metrics': [
+      for (final entry in rows.entries)
+        {
+          'metric': entry.key,
+          'short_average': entry.value.$1,
+          'long_average': entry.value.$2,
+        },
+    ],
+  };
 
   final int shortDays;
   final int longDays;

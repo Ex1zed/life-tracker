@@ -1,0 +1,168 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:life_tracker/core/dates.dart';
+import 'package:life_tracker/core/theme.dart';
+import 'package:life_tracker/data/local/app_database.dart';
+import 'package:life_tracker/data/local/tables.dart';
+import 'package:life_tracker/features/insights/insight_week.dart';
+import 'package:life_tracker/features/insights/weekly_analysis_card.dart';
+import 'package:life_tracker/features/insights/weekly_report.dart';
+import 'package:life_tracker/features/insights/weekly_report_cache.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../helpers/memory_weekly_report_cache.dart';
+
+void main() {
+  final today = DateTime(2026, 12, 7, 9);
+  final tomorrow = DateTime(2026, 12, 8, 9);
+  List<InsightDay> week({
+    int? quality,
+    String note = 'One day',
+    DateTime? end,
+  }) => buildInsightWeek(
+    end ?? today,
+    [
+      DailyCheckin(
+        id: 'checkin',
+        date: toDateKey(today),
+        createdAt: today,
+        updatedAt: today,
+        mood: 5,
+        energy: 7,
+        productivity: 8,
+        note: note,
+        needsSync: false,
+      ),
+    ],
+    [
+      SleepEntry(
+        id: 'sleep',
+        createdAt: today,
+        updatedAt: today,
+        needsSync: false,
+        sleepStart: today.subtract(const Duration(hours: 7)),
+        sleepEnd: today,
+        source: SleepSource.manual,
+        quality: quality,
+      ),
+    ],
+  );
+
+  const initial = WeeklyReport(
+    headline: 'Original report',
+    recommendations: ['One', 'Two'],
+    modelUsed: true,
+  );
+  const updated = WeeklyReport(
+    headline: 'Updated report',
+    recommendations: ['One', 'Two'],
+    modelUsed: true,
+  );
+
+  Widget page(
+    MemoryWeeklyReportCache cache,
+    WeeklyAnalyzer? analyze,
+    ValueNotifier<List<InsightDay>> days,
+  ) => ProviderScope(
+    overrides: [
+      weeklyReportCacheProvider.overrideWithValue(cache),
+      weeklyAnalyzerProvider.overrideWithValue(analyze),
+    ],
+    child: MaterialApp(
+      theme: lightTheme,
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ValueListenableBuilder<List<InsightDay>>(
+            valueListenable: days,
+            builder: (_, current, _) => WeeklyAnalysisCard(days: current),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  testWidgets('restores a cached report without calling the analyzer', (
+    tester,
+  ) async {
+    final cache = MemoryWeeklyReportCache();
+    final days = ValueNotifier(week());
+    addTearDown(days.dispose);
+    var calls = 0;
+    await tester.pumpWidget(
+      page(cache, (_) async {
+        calls++;
+        return initial;
+      }, days),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 0);
+    await tester.tap(find.text('Проанализировать'));
+    await tester.pumpAndSettle();
+    expect(find.text('Original report'), findsOneWidget);
+    expect(cache.saved, isNotNull);
+    expect(calls, 1);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(page(cache, null, days));
+    await tester.pumpAndSettle();
+    expect(find.text('Original report'), findsOneWidget);
+    expect(find.text('Отчёт за 01.12.2026 – 07.12.2026'), findsOneWidget);
+    expect(find.textContaining('Данные изменились'), findsNothing);
+    expect(calls, 1);
+
+    days.value = week(end: tomorrow);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Период изменился'), findsOneWidget);
+    expect(find.text('Original report'), findsOneWidget);
+  });
+
+  testWidgets('keeps stale data visible through failure and refreshes on tap', (
+    tester,
+  ) async {
+    final cache = MemoryWeeklyReportCache();
+    final days = ValueNotifier(week(quality: 4));
+    addTearDown(days.dispose);
+    var calls = 0;
+    final pending = Completer<WeeklyReport>();
+    await tester.pumpWidget(
+      page(cache, (_) async {
+        switch (++calls) {
+          case 1:
+            return initial;
+          case 2:
+            throw const FormatException('Test failure');
+          default:
+            return pending.future;
+        }
+      }, days),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Проанализировать'));
+    await tester.pumpAndSettle();
+
+    days.value = week(quality: 8);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Данные изменились'), findsOneWidget);
+    expect(calls, 1);
+
+    await tester.tap(find.text('Обновить отчёт'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('неполный отчёт'), findsOneWidget);
+    expect(find.text('Original report'), findsOneWidget);
+    expect(cache.saved!.report.headline, 'Original report');
+
+    await tester.tap(find.text('Обновить отчёт'));
+    await tester.pumpAndSettle();
+    days.value = week(quality: 8, note: 'Changed during analysis');
+    await tester.pumpAndSettle();
+    pending.complete(updated);
+    await tester.pumpAndSettle();
+    expect(calls, 3);
+    expect(find.text('Updated report'), findsOneWidget);
+    expect(find.textContaining('Данные изменились'), findsOneWidget);
+    expect(cache.saved!.matches(WeeklyReportInput(week(quality: 8))), isTrue);
+    expect(cache.saved!.matches(WeeklyReportInput(days.value)), isFalse);
+  });
+}

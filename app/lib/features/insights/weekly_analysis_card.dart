@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +8,7 @@ import '../../core/config.dart';
 import '../../data/providers.dart';
 import 'insight_week.dart';
 import 'weekly_report.dart';
+import 'weekly_report_cache.dart';
 
 typedef WeeklyAnalyzer = Future<WeeklyReport> Function(
   Map<String, Object?> stats,
@@ -77,90 +78,160 @@ class WeeklyAnalysisCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final analyze = ref.watch(weeklyAnalyzerProvider);
     final count = days.where((day) => day.checkin != null).length;
     final hasNotes = days.any((day) => day.noteForAnalysis != null);
-    if (count < 3 && !hasNotes) {
-      return const Text(
-        'Для разбора сохраните заметку или заполните три чек-ина.',
-      );
-    }
-    if (analyze == null) {
-      return const Text('Разбор пока недоступен. Данные недели ниже.');
-    }
-    final data = <String, Object?>{
-      'first_weekday': days.first.date.weekday,
-      'days': [
-        for (var i = 0; i < days.length; i++) days[i].toModelData(i + 1),
-      ],
-    };
     return _AnalysisRequest(
-      key: ValueKey(jsonEncode(data)),
-      analyze: analyze,
-      data: data,
+      analyze: ref.watch(weeklyAnalyzerProvider),
+      cache: ref.watch(weeklyReportCacheProvider),
+      input: WeeklyReportInput(days),
       hasNotes: hasNotes,
+      eligible: count >= 3 || hasNotes,
     );
   }
 }
 
 class _AnalysisRequest extends StatefulWidget {
   const _AnalysisRequest({
-    super.key,
     required this.analyze,
-    required this.data,
+    required this.cache,
+    required this.input,
     required this.hasNotes,
+    required this.eligible,
   });
 
-  final WeeklyAnalyzer analyze;
-  final Map<String, Object?> data;
+  final WeeklyAnalyzer? analyze;
+  final WeeklyReportCache cache;
+  final WeeklyReportInput input;
   final bool hasNotes;
+  final bool eligible;
 
   @override
   State<_AnalysisRequest> createState() => _AnalysisRequestState();
 }
 
 class _AnalysisRequestState extends State<_AnalysisRequest> {
+  bool _restoring = true;
   bool _loading = false;
   String? _error;
-  WeeklyReport? _analysis;
+  String? _storageMessage;
+  SavedWeeklyReport? _saved;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_restore());
+  }
+
+  Future<void> _restore() async {
+    try {
+      final saved = await widget.cache.read();
+      if (mounted) setState(() => _saved = saved);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _storageMessage = 'Не удалось прочитать сохранённый отчёт.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _restoring = false);
+    }
+  }
 
   Future<void> _run() async {
+    final analyze = widget.analyze;
+    if (analyze == null || _restoring || _loading || !widget.eligible) return;
+    final input = widget.input; // The report always reflects this snapshot.
+    final cache = widget.cache;
     setState(() {
       _error = null;
+      _storageMessage = null;
       _loading = true;
     });
     try {
-      final result = await widget.analyze(widget.data);
-      if (mounted) setState(() => _analysis = result);
-    } catch (error) {
+      String? owner;
+      try {
+        owner = await cache.readOwner();
+      } catch (_) {
+        // A storage error shouldn't prevent analysis.
+      }
       if (!mounted) return;
-      setState(() => _error = weeklyAnalysisError(error));
+      final report = await analyze(input.payload);
+      if (!mounted) return;
+      final saved = SavedWeeklyReport(
+        start: input.start,
+        end: input.end,
+        fingerprint: input.fingerprint,
+        report: report,
+      );
+      setState(() => _saved = saved);
+      var stored = false;
+      try {
+        stored = await cache.save(saved, owner: owner);
+      } catch (_) {
+        // Keep the new report visible even if local storage is unavailable.
+      }
+      if (!stored && mounted) {
+        setState(() => _storageMessage = 'Отчёт не сохранился на устройстве.');
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = weeklyAnalysisError(error));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  String _shortDate(String key) {
+    final date = DateTime.parse(key);
+    return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
+  }
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      if (_analysis case final analysis?) ...[
-        WeeklyReportSections(report: analysis),
-        const SizedBox(height: 8),
+  Widget build(BuildContext context) {
+    final saved = _saved;
+    final analyze = widget.analyze;
+    final stale = saved != null && !saved.matches(widget.input);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_restoring) const Text('Загружаю сохранённый отчёт…'),
+        if (saved != null) ...[
+          Text(
+            'Отчёт за ${_shortDate(saved.start)} – ${_shortDate(saved.end)}',
+          ),
+          if (stale)
+            Text(
+              saved.samePeriod(widget.input)
+                  ? 'Данные изменились. Ниже предыдущая версия отчёта.'
+                  : 'Период изменился. Ниже отчёт за предыдущие даты.',
+            ),
+          const SizedBox(height: 8),
+          WeeklyReportSections(report: saved.report),
+          const SizedBox(height: 8),
+        ],
+        if (_error case final error?) Text(error),
+        if (_storageMessage case final message?) Text(message),
+        if (!_restoring)
+          if (!widget.eligible)
+            const Text(
+              'Для разбора сохраните заметку или заполните три чек-ина.',
+            )
+          else if (analyze == null)
+            const Text('Новый разбор пока недоступен. Данные недели ниже.')
+          else ...[
+            if (widget.hasNotes && saved == null)
+              const Text('Разбор учитывает заметки из «Сегодня».'),
+            TextButton(
+              onPressed: _loading ? null : _run,
+              child: Text(
+                _loading
+                    ? 'Анализирую…'
+                    : saved == null
+                    ? 'Проанализировать'
+                    : 'Обновить отчёт',
+              ),
+            ),
+          ],
       ],
-      if (_error case final error?) Text(error),
-      if (widget.hasNotes && _analysis == null)
-        const Text('Разбор учитывает заметки из «Сегодня».'),
-      TextButton(
-        onPressed: _loading ? null : _run,
-        child: Text(
-          _loading
-              ? 'Анализирую…'
-              : _analysis == null
-              ? 'Проанализировать'
-              : 'Обновить разбор',
-        ),
-      ),
-    ],
-  );
+    );
+  }
 }

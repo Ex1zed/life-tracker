@@ -11,6 +11,9 @@ import 'package:life_tracker/features/insights/weekly_analysis_card.dart';
 import 'package:life_tracker/features/insights/weekly_report.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:life_tracker/features/insights/weekly_report_cache.dart';
+
+import '../helpers/memory_weekly_report_cache.dart';
 
 void main() {
   final today = DateTime(2026, 12, 7);
@@ -74,6 +77,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            weeklyReportCacheProvider.overrideWithValue(
+              MemoryWeeklyReportCache(),
+            ),
             dashboardCheckinsProvider.overrideWith(
               (ref) => Stream.value([checkin(today)]),
             ),
