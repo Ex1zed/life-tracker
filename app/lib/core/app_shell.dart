@@ -80,17 +80,16 @@ class _AppShellState extends ConsumerState<AppShell> {
   void _watchLauncherStatus() {
     final launcher = ref.read(checkinLauncherProvider);
     if (!launcher.supported) return;
-    ref.listenManual<AsyncValue<List<DailyCheckin>>>(
-      recentCheckinsProvider,
-      (_, state) {
-        final data = state.asData;
-        if (data == null) return;
-        final today = toDateKey(ref.read(checkinRepositoryProvider).currentTime);
-        final completed = data.value.any((entry) => entry.date == today);
-        unawaited(launcher.update(completed ? today : null));
-      },
-      fireImmediately: true,
-    );
+    ref.listenManual<AsyncValue<List<DailyCheckin>>>(recentCheckinsProvider, (
+      _,
+      state,
+    ) {
+      final data = state.asData;
+      if (data == null) return;
+      final today = toDateKey(ref.read(checkinRepositoryProvider).currentTime);
+      final completed = data.value.any((entry) => entry.date == today);
+      unawaited(launcher.update(completed ? today : null));
+    }, fireImmediately: true);
   }
 
   /// A reminder was tapped: close pushed screens and open its tab.

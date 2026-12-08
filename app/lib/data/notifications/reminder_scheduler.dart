@@ -98,7 +98,8 @@ class LocalReminderScheduler implements ReminderScheduler {
     );
   }
 
-  Future<void> _requestPermission() => _permission ??= _requestPlatformPermission();
+  Future<void> _requestPermission() =>
+      _permission ??= _requestPlatformPermission();
 
   Future<void> _requestPlatformPermission() async {
     await _plugin

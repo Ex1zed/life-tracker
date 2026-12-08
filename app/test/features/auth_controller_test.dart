@@ -42,18 +42,15 @@ void main() {
     );
     container.read(dioProvider).httpClientAdapter = FakeAdapter(
       (options) => switch (options.path) {
-        '/auth/email/verify' => json(
-            {'access_token': 'token-$userId', 'token_type': 'bearer'},
-            200,
-          ),
-        '/me' => json(
-            {
-              'id': userId,
-              'email': 'egor@gmail.com',
-              'created_at': '2026-11-23T00:00:00Z',
-            },
-            meStatus,
-          ),
+        '/auth/email/verify' => json({
+          'access_token': 'token-$userId',
+          'token_type': 'bearer',
+        }, 200),
+        '/me' => json({
+          'id': userId,
+          'email': 'egor@gmail.com',
+          'created_at': '2026-11-23T00:00:00Z',
+        }, meStatus),
         _ => json({'detail': 'Not found'}, 404),
       },
     );
@@ -93,12 +90,9 @@ void main() {
     meStatus = 200;
   }
 
-  Future<void> addCheckin() => CheckinRepository(db).saveForDate(
-        date: '2026-11-23',
-        mood: 7,
-        energy: 6,
-        productivity: 8,
-      );
+  Future<void> addCheckin() =>
+      CheckinRepository(db)
+          .saveForDate(date: '2026-11-23', mood: 7, energy: 6, productivity: 8);
 
   Future<int> checkinCount() async =>
       (await db.select(db.dailyCheckins).get()).length;

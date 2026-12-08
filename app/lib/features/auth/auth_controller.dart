@@ -3,8 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/providers.dart';
 
 /// Whether the user is signed in. The whole app switches on this value.
-final authControllerProvider =
-    AsyncNotifierProvider<AuthController, bool>(AuthController.new);
+final authControllerProvider = AsyncNotifierProvider<AuthController, bool>(
+  AuthController.new,
+);
 
 class AuthController extends AsyncNotifier<bool> {
   /// sync_state key: which account the local data belongs to.
