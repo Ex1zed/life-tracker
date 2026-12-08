@@ -9,7 +9,7 @@ An offline-first personal app for tracking quality of life: daily check-ins of m
 - Daily check-ins with mood, energy, productivity, and optional notes. Editing locks 24 hours after creation.
 - Sleep entries and a 1–10 quality scale, Apple Health import on iOS, and a configurable sleep goal.
 - Dashboard trends and local weekly Insights. Compare two non-overlapping rolling weeks, review recommendations and note context, and reopen saved reports without the model. [Local Ollama setup](docs/local-ai.md).
-- Email-code sign-in, offline storage, and two-way sync. Optional SMTP delivery uses TLS.
+- Email-code sign-in, offline storage, and two-way sync. Email delivery uses SMTP over TLS.
 - Scheduled reminders and an Android home-screen widget showing whether today's check-in is complete. It doesn't show scores, notes, or sleep.
 
 Google and Apple sign-in and the iOS home-screen widget are not implemented.
@@ -93,7 +93,9 @@ Use `flutter build apk --debug` from `app/` to reproduce a local debug build.
 For real email delivery, set `SMTP_HOST`, `SMTP_FROM`, and optionally
 `SMTP_USERNAME` and `SMTP_PASSWORD` in the untracked `.env`; the default
 is STARTTLS on port 587. Use `SMTP_SECURITY=ssl` for implicit TLS on port 465.
-Without SMTP configuration, use the code printed by the local backend.
+For a local-only smoke test without SMTP, start the backend with
+`AUTH_DEV_PRINT_CODES=true`. With no SMTP and no explicit development opt-in,
+requests fail instead of printing login codes. See [email setup](docs/email-login.md).
 The release will need separate signing and server configuration.
 
 ### Tests
