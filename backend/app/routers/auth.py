@@ -11,6 +11,7 @@ from app.schemas.auth import (
     TokenResponse,
 )
 from app.services import auth as auth_service
+from app.services.email import EmailDeliveryError
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -31,6 +32,11 @@ def request_email_code(
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Wait a minute before requesting a new code",
+        ) from None
+    except EmailDeliveryError:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not send code. Try again later.",
         ) from None
     return MessageResponse(detail="Code sent")
 

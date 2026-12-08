@@ -1,6 +1,41 @@
-def send_login_code(email: str, code: str) -> None:
-    """Development stub: prints the code to the server console.
+import smtplib
+import ssl
+from email.message import EmailMessage
 
-    Replaced with a real email provider when we deploy.
-    """
-    print(f"[DEV] Login code for {email}: {code}", flush=True)
+from app.config import get_settings
+
+
+class EmailDeliveryError(Exception):
+    """The configured transport could not send a sign-in code."""
+
+
+def send_login_code(email: str, code: str) -> None:
+    settings = get_settings()
+    if not settings.smtp_host:
+        print(f"[DEV] Login code for {email}: {code}", flush=True)
+        return
+    message = EmailMessage()
+    message["Subject"] = "Life Tracker: код входа"
+    message["From"] = settings.smtp_from
+    message["To"] = email
+    message.set_content(
+        f"Код входа в Life Tracker: {code}\n\n"
+        "Код действует 10 минут. Если вы его не запрашивали, проигнорируйте письмо."
+    )
+    tls = ssl.create_default_context()
+    try:
+        if settings.smtp_security == "ssl":
+            connection = smtplib.SMTP_SSL(
+                settings.smtp_host, settings.smtp_port or 465, context=tls, timeout=8
+            )
+        else:
+            connection = smtplib.SMTP(settings.smtp_host, settings.smtp_port or 587, timeout=8)
+        with connection as smtp:
+            if settings.smtp_security == "starttls":
+                smtp.starttls(context=tls)
+            if settings.smtp_username is not None and settings.smtp_password is not None:
+                smtp.login(settings.smtp_username, settings.smtp_password.get_secret_value())
+            smtp.send_message(message)
+    except OSError:
+        # SMTPException also inherits OSError. Provider details may be sensitive.
+        raise EmailDeliveryError from None
