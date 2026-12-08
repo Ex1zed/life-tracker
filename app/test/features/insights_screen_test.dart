@@ -1,3 +1,4 @@
+import 'package:life_tracker/features/settings/settings_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_tracker/core/dates.dart';
@@ -77,6 +78,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            settingsProvider.overrideWith((ref) => const Stream.empty()),
             weeklyReportCacheProvider.overrideWithValue(
               MemoryWeeklyReportCache(),
             ),

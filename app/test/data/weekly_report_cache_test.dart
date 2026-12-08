@@ -8,6 +8,40 @@ import 'package:life_tracker/features/insights/weekly_report.dart';
 import 'package:life_tracker/features/insights/weekly_report_cache.dart';
 
 void main() {
+  test('archive keeps one report per date range and clears at exit', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.writeSyncValue(AuthController.ownerKey, 'me');
+    final cache = LocalWeeklyReportCache(db);
+    SavedWeeklyReport entry(String start, String end, String label) =>
+        SavedWeeklyReport(
+          start: start,
+          end: end,
+          fingerprint: label,
+          report: WeeklyReport(
+            headline: label,
+            recommendations: const ['Next'],
+            modelUsed: false,
+          ),
+        );
+    final recent = entry('2026-12-01', '2026-12-07', 'original');
+    final older = entry('2026-11-24', '2026-11-30', 'older');
+    expect(await cache.save(recent, owner: 'me'), isTrue);
+    expect(await cache.save(older, owner: 'me'), isTrue);
+    final replacement = entry(recent.start, recent.end, 'replacement');
+    expect(await cache.save(replacement, owner: 'me'), isTrue);
+    expect((await cache.watchArchive().first).map((r) => r.fingerprint), [
+      'replacement',
+      'older',
+    ]);
+    expect(
+      (await cache.read(start: older.start, end: older.end))?.fingerprint,
+      'older',
+    );
+    await db.clearAllData();
+    expect(await cache.watchArchive().first, isEmpty);
+  });
+
   test(
     'latest weekly report survives reopening SQLite and is wiped at logout',
     () async {

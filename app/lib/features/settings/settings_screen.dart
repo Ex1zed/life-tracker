@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/sleep_goal.dart';
 import '../../data/local/app_database.dart';
 import '../../data/providers.dart';
 import '../auth/auth_controller.dart';
@@ -150,6 +151,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  Future<void> _changeSleepGoal() async {
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Цель сна'),
+        children: [
+          for (final goal in sleepGoalOptions)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, goal),
+              child: Text(formatSleepGoal(goal)),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    await ref.read(settingsRepositoryProvider).setSleepGoal(choice);
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
@@ -222,6 +241,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
+                    ListTile(
+                      leading: const Icon(Icons.flag_outlined),
+                      title: const Text('Цель сна'),
+                      subtitle: const Text('Порог для сравнения в «Инсайтах»'),
+                      trailing: Text(formatSleepGoal(s.sleepGoalMinutes)),
+                      onTap: _changeSleepGoal,
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
                     ListTile(
                       leading: const Icon(Icons.bedtime_outlined),
                       title: const Text('Время отбоя'),

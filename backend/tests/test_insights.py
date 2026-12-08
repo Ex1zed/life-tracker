@@ -46,7 +46,7 @@ def test_sends_only_week_metrics_to_loopback(monkeypatch, client):
         data = json.loads(body["prompt"].split("\nДанные: ")[-1])
         assert data == insights.WeeklyStats.model_validate(STATS).model_dump()
         assert '"paired_days": 4' in body["prompt"]
-        assert '"under_7h_mean": 5.0, "at_least_7h_mean": 7.0' in body["prompt"]
+        assert '"below_goal_mean": 5.0, "goal_met_mean": 7.0' in body["prompt"]
         return httpx.Response(200, json={
             "done": True,
             "response": '{"focus":"energy","highlight_day":1,"next_focus":"duration"}',
@@ -105,8 +105,8 @@ def test_comparison_ignores_missing_scores_and_requires_two_in_each_group():
     with_one_short = {**STATS, "days": [{"day": 1}, *rows[1:]]}
     evidence = insights.sleep_evidence(insights.WeeklyStats.model_validate(with_one_short))
     assert evidence["paired_days"] == 3
-    assert evidence["under_7h_days"] == [2]
-    assert evidence["at_least_7h_days"] == [3, 4]
+    assert evidence["below_goal_days"] == [2]
+    assert evidence["goal_met_days"] == [3, 4]
     assert evidence["group_comparison"] is None
     choice = insights.AnalysisChoice(focus="energy", highlight_day=2, next_focus="quality")
     report = insights.render_weekly_analysis(insights.WeeklyStats.model_validate(with_one_short), choice)
@@ -190,3 +190,19 @@ def test_model_cannot_invent_a_note():
 def test_disabled_and_cloud_models_are_rejected(monkeypatch, client, model):
     monkeypatch.setenv("OLLAMA_INSIGHTS_MODEL", model)
     assert client.post("/api/v1/insights/weekly", json=STATS).status_code == 503
+
+def test_sleep_goal_boundary_is_inclusive():
+    days = [{**row} for row in STATS["days"]]
+    days[1]["sleep_minutes"] = 449
+    days[2]["sleep_minutes"] = 450
+    stats = insights.WeeklyStats.model_validate({
+        **STATS, "days": days, "sleep_goal_minutes": 450,
+    })
+    evidence = insights.sleep_evidence(stats)
+    assert evidence["below_goal_days"] == [1, 2]
+    assert evidence["goal_met_days"] == [3, 4]
+    report = insights.render_weekly_analysis(
+        stats, insights.AnalysisChoice(focus="energy", highlight_day=3, next_focus="quality")
+    )
+    assert report.sleep_goal_minutes == 450
+    assert "7 ч 30 мин" in report.summary

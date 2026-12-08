@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/config.dart';
+import '../../core/sleep_goal.dart';
 import '../../data/providers.dart';
 import 'insight_week.dart';
 import 'weekly_report.dart';
@@ -59,22 +60,29 @@ String weeklyAnalysisError(Object error) {
   }
   final status = error.response?.statusCode;
   if (error.type == DioExceptionType.receiveTimeout || status == 504) {
-    return 'Модель не успела ответить. Попробуйте ещё раз.';
+    return 'Модель не успела ответить. Подождите немного и повторите анализ.';
   }
   return switch (status) {
     401 => 'Сессия истекла. Войдите в Life Tracker снова.',
     404 => 'Сервер не нашёл разбор (404). Запустите backend из папки life-tracker/backend.',
     422 => 'Сервер не принял формат записей (422). Перезапустите backend и приложение.',
-    503 => 'Ollama или скачанная модель недоступна на Mac (503).',
+    503 => 'Ollama или скачанная модель недоступны. Проверьте запуск Ollama и имя модели.',
     final int code => 'Сервер не смог построить отчёт (HTTP $code).',
-    null => 'Нет связи с backend на Mac. Проверьте, что запущен uvicorn.',
+    null => 'Нет связи с сервером Life Tracker. Проверьте, что backend запущен и доступен.',
   };
 }
 
 class WeeklyAnalysisCard extends ConsumerWidget {
-  const WeeklyAnalysisCard({super.key, required this.days});
+  const WeeklyAnalysisCard({
+    super.key,
+    required this.days,
+    this.goal = legacySleepGoalMinutes,
+    this.carryPrevious = true,
+  });
 
   final List<InsightDay> days;
+  final int goal;
+  final bool carryPrevious;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -83,7 +91,8 @@ class WeeklyAnalysisCard extends ConsumerWidget {
     return _AnalysisRequest(
       analyze: ref.watch(weeklyAnalyzerProvider),
       cache: ref.watch(weeklyReportCacheProvider),
-      input: WeeklyReportInput(days),
+      input: WeeklyReportInput(days, goal),
+      carryPrevious: carryPrevious,
       hasNotes: hasNotes,
       eligible: count >= 3 || hasNotes,
     );
@@ -97,6 +106,7 @@ class _AnalysisRequest extends StatefulWidget {
     required this.input,
     required this.hasNotes,
     required this.eligible,
+    required this.carryPrevious,
   });
 
   final WeeklyAnalyzer? analyze;
@@ -104,6 +114,7 @@ class _AnalysisRequest extends StatefulWidget {
   final WeeklyReportInput input;
   final bool hasNotes;
   final bool eligible;
+  final bool carryPrevious;
 
   @override
   State<_AnalysisRequest> createState() => _AnalysisRequestState();
@@ -115,6 +126,7 @@ class _AnalysisRequestState extends State<_AnalysisRequest> {
   String? _error;
   String? _storageMessage;
   SavedWeeklyReport? _saved;
+  int _restoreRevision = 0;
 
   @override
   void initState() {
@@ -122,18 +134,42 @@ class _AnalysisRequestState extends State<_AnalysisRequest> {
     unawaited(_restore());
   }
 
+  @override
+  void didUpdateWidget(covariant _AnalysisRequest oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.input.start != widget.input.start ||
+        oldWidget.input.end != widget.input.end ||
+        oldWidget.cache != widget.cache) {
+      _restoring = true;
+      _error = null;
+      _storageMessage = null;
+      if (!widget.carryPrevious) _saved = null;
+      unawaited(_restore());
+    }
+  }
+
   Future<void> _restore() async {
+    final revision = ++_restoreRevision;
     try {
-      final saved = await widget.cache.read();
-      if (mounted) setState(() => _saved = saved);
+      final input = widget.input;
+      final cache = widget.cache;
+      final keepPrevious = widget.carryPrevious;
+      final saved =
+          await cache.read(start: input.start, end: input.end) ??
+          (keepPrevious ? await cache.read() : null);
+      if (mounted && revision == _restoreRevision) {
+        setState(() => _saved = saved);
+      }
     } catch (_) {
-      if (mounted) {
+      if (mounted && revision == _restoreRevision) {
         setState(
           () => _storageMessage = 'Не удалось прочитать сохранённый отчёт.',
         );
       }
     } finally {
-      if (mounted) setState(() => _restoring = false);
+      if (mounted && revision == _restoreRevision) {
+        setState(() => _restoring = false);
+      }
     }
   }
 
@@ -156,25 +192,35 @@ class _AnalysisRequestState extends State<_AnalysisRequest> {
       }
       if (!mounted) return;
       final report = await analyze(input.payload);
-      if (!mounted) return;
       final saved = SavedWeeklyReport(
         start: input.start,
         end: input.end,
         fingerprint: input.fingerprint,
         report: report,
       );
-      setState(() => _saved = saved);
+      if (mounted && saved.samePeriod(widget.input)) {
+        // An older restore must not replace the completed report.
+        _restoreRevision++;
+        setState(() {
+          _saved = saved;
+          _restoring = false;
+        });
+      }
       var stored = false;
       try {
         stored = await cache.save(saved, owner: owner);
       } catch (_) {
         // Keep the new report visible even if local storage is unavailable.
       }
-      if (!stored && mounted) {
+      if (!stored && mounted && saved.samePeriod(widget.input)) {
         setState(() => _storageMessage = 'Отчёт не сохранился на устройстве.');
       }
     } catch (error) {
-      if (mounted) setState(() => _error = weeklyAnalysisError(error));
+      if (mounted &&
+          input.start == widget.input.start &&
+          input.end == widget.input.end) {
+        setState(() => _error = weeklyAnalysisError(error));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -225,6 +271,8 @@ class _AnalysisRequestState extends State<_AnalysisRequest> {
               child: Text(
                 _loading
                     ? 'Анализирую…'
+                    : _error != null
+                    ? 'Повторить анализ'
                     : saved == null
                     ? 'Проанализировать'
                     : 'Обновить отчёт',

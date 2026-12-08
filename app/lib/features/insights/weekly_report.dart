@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/sleep_goal.dart';
 import '../../core/theme.dart';
 
 class WeeklyReport {
@@ -7,6 +8,7 @@ class WeeklyReport {
     required this.headline,
     required this.recommendations,
     required this.modelUsed,
+    this.sleepGoalMinutes = legacySleepGoalMinutes,
     this.comparison,
     this.dayExample,
     this.noteContext,
@@ -23,9 +25,14 @@ class WeeklyReport {
     if (headline == null || recommendations.isEmpty) {
       throw const FormatException('Invalid weekly analysis');
     }
+    final goal = json['sleep_goal_minutes'] ?? legacySleepGoalMinutes;
+    if (goal is! int || !sleepGoalOptions.contains(goal)) {
+      throw const FormatException('Invalid sleep goal');
+    }
     final comparison = json['comparison'];
     return WeeklyReport(
       headline: headline,
+      sleepGoalMinutes: goal,
       recommendations: recommendations,
       modelUsed: json['model_used'] != false,
       comparison: comparison is Map<String, dynamic>
@@ -38,6 +45,7 @@ class WeeklyReport {
 
   Map<String, Object?> toJson() => {
     'headline': headline,
+    'sleep_goal_minutes': sleepGoalMinutes,
     'recommendations': recommendations,
     'model_used': modelUsed,
     if (comparison case final value?) 'comparison': value.toJson(),
@@ -45,6 +53,7 @@ class WeeklyReport {
     'note_context': noteContext,
   };
 
+  final int sleepGoalMinutes;
   final String headline;
   final List<String> recommendations;
   final bool modelUsed;
@@ -150,7 +159,10 @@ class WeeklyReportSections extends StatelessWidget {
             children: [
               Text('Средние оценки из 10', style: TextStyle(color: muted)),
               const SizedBox(height: 12),
-              _ComparisonTable(comparison: comparison),
+              _ComparisonTable(
+                comparison: comparison,
+                goal: formatSleepGoal(report.sleepGoalMinutes),
+              ),
             ],
           ),
         ],
@@ -232,7 +244,8 @@ class _ReportSection extends StatelessWidget {
 }
 
 class _ComparisonTable extends StatelessWidget {
-  const _ComparisonTable({required this.comparison});
+  const _ComparisonTable({required this.comparison, required this.goal});
+  final String goal;
   final WeekComparison comparison;
 
   String _score(num n) => n.toStringAsFixed(1).replaceFirst('.', ',');
@@ -281,8 +294,8 @@ class _ComparisonTable extends StatelessWidget {
       children: [
         line(
           const SizedBox.shrink(),
-          columnHeader('Меньше 7 ч', comparison.shortDays),
-          columnHeader('7 ч и больше', comparison.longDays),
+          columnHeader('Меньше $goal', comparison.shortDays),
+          columnHeader('$goal и больше', comparison.longDays),
         ),
         const Divider(),
         scores('mood', 'Настроение', colors.mood),

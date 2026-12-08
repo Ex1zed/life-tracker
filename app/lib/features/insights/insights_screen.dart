@@ -5,10 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/dates.dart';
 import '../../core/theme.dart';
+import '../../core/sleep_goal.dart';
 import '../checkin/checkin_screen.dart';
 import '../checkin/score_row.dart';
 import '../dashboard/dashboard_providers.dart';
 import '../sleep/sleep_quality_editor.dart';
+import '../settings/settings_providers.dart';
+import 'saved_reports_screen.dart';
 import 'insight_week.dart';
 import 'weekly_analysis_card.dart';
 
@@ -23,6 +26,7 @@ class InsightsScreen extends ConsumerStatefulWidget {
 
 class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   late DateTime _today;
+  bool _previous = false;
   Timer? _midnight;
   late final AppLifecycleListener _lifecycle;
 
@@ -66,8 +70,21 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final end = _today;
-    final sleepProvider = insightsSleepProvider(toDateKey(weekStart(end)));
+    final end = DateTime(
+      _today.year,
+      _today.month,
+      _today.day - (_previous ? 7 : 0),
+    );
+    final settings = ref.watch(settingsProvider).value;
+    final storedGoal = settings?.sleepGoalMinutes;
+    final goal = sleepGoalOptions.contains(storedGoal)
+        ? storedGoal!
+        : defaultSleepGoalMinutes;
+    // Keep both periods in one stream so a toggle doesn't unmount analysis.
+    final previousEnd = DateTime(_today.year, _today.month, _today.day - 7);
+    final sleepProvider = insightsSleepProvider(
+      toDateKey(weekStart(previousEnd)),
+    );
     final checkins = ref.watch(dashboardCheckinsProvider);
     final sleep = ref.watch(sleepProvider);
     final scores = checkins.value;
@@ -86,7 +103,35 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
               ),
             ),
             const SizedBox(height: 4),
-            Text('Последние 7 дней', style: theme.textTheme.bodyMedium),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                ChoiceChip(
+                  label: const Text('Последние 7 дней'),
+                  selected: !_previous,
+                  onSelected: (_) => setState(() => _previous = false),
+                ),
+                ChoiceChip(
+                  label: const Text('Предыдущие 7 дней'),
+                  selected: _previous,
+                  onSelected: (_) => setState(() => _previous = true),
+                ),
+              ],
+            ),
+            Text(reportDateRange(toDateKey(weekStart(end)), toDateKey(end))),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SavedReportsScreen(),
+                  ),
+                ),
+                icon: const Icon(Icons.history),
+                label: const Text('Сохранённые отчёты'),
+              ),
+            ),
             const SizedBox(height: 16),
             if (checkins.hasError || sleep.hasError)
               Column(
@@ -105,7 +150,10 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
             else if (scores == null || nights == null)
               const Center(child: CircularProgressIndicator())
             else
-              _WeekReport(days: buildInsightWeek(end, scores, nights)),
+              _WeekReport(
+                days: buildInsightWeek(end, scores, nights),
+                goal: goal,
+              ),
           ],
         ),
       ),
@@ -114,7 +162,8 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
 }
 
 class _WeekReport extends StatelessWidget {
-  const _WeekReport({required this.days});
+  const _WeekReport({required this.days, required this.goal});
+  final int goal;
   final List<InsightDay> days;
 
   @override
@@ -122,6 +171,12 @@ class _WeekReport extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
     final matched = days.where((day) => day.matched).length;
+    final checkinCount = days.where((day) => day.checkin != null).length;
+    final nightCount = days.where((day) => day.sleep != null).length;
+    final below = days
+        .where((day) => day.matched && day.sleepMinutes! < goal)
+        .length;
+    final meets = matched - below;
     final recorded = days.reversed
         .where((day) => day.sleep != null || day.checkin != null)
         .toList();
@@ -136,7 +191,12 @@ class _WeekReport extends StatelessWidget {
           style: TextStyle(color: colors.muted),
         ),
         const SizedBox(height: 12),
-        WeeklyAnalysisCard(days: days),
+        Text('Чек-ины: $checkinCount из 7 · Ночи: $nightCount из 7.'),
+        if (below < 2 || meets < 2)
+          Text(
+            'Для сравнения нужно по две пары: ниже цели ($below), цель достигнута ($meets).',
+          ),
+        WeeklyAnalysisCard(days: days, goal: goal, carryPrevious: false),
         const SizedBox(height: 20),
         Text('День за днём', style: theme.textTheme.titleLarge),
         const SizedBox(height: 4),

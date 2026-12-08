@@ -153,7 +153,7 @@ void main() {
     expect(find.text('Original report'), findsOneWidget);
     expect(cache.saved!.report.headline, 'Original report');
 
-    await tester.tap(find.text('Обновить отчёт'));
+    await tester.tap(find.text('Повторить анализ'));
     await tester.pumpAndSettle();
     days.value = week(quality: 8, note: 'Changed during analysis');
     await tester.pumpAndSettle();
