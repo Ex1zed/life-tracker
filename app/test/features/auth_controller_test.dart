@@ -38,6 +38,7 @@ void main() {
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         tokenStorageProvider.overrideWithValue(tokens),
+        checkinLauncherProvider.overrideWithValue(launcher),
       ],
     );
     container.read(dioProvider).httpClientAdapter = FakeAdapter(

@@ -22,7 +22,7 @@ void main() {
             type: DioExceptionType.connectionError,
           ),
         ),
-        contains('Нет связи с backend'),
+        contains('Нет связи с сервером Life Tracker'),
       );
     },
   );
