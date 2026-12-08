@@ -1,5 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal, Self
+
+from pydantic import EmailStr, SecretStr, model_validator
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
@@ -19,6 +22,21 @@ class Settings(BaseSettings):
     mysql_password: str
     # Signs JWT and hashes login codes. Never commit the real value.
     secret_key: str
+
+    smtp_host: str | None = None
+    smtp_port: int | None = None
+    smtp_security: Literal["starttls", "ssl"] = "starttls"
+    smtp_from: EmailStr | None = None
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def validate_mail_settings(self) -> Self:
+        if self.smtp_host and not self.smtp_from:
+            raise ValueError("SMTP_FROM is required when SMTP_HOST is set")
+        if (self.smtp_username is None) != (self.smtp_password is None):
+            raise ValueError("SMTP_USERNAME and SMTP_PASSWORD must be set together")
+        return self
 
     @property
     def database_url(self) -> URL:
