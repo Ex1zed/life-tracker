@@ -8,6 +8,7 @@ from app import models  # noqa: F401  registers all tables on Base.metadata
 from app.db import Base, get_db
 from app.main import app
 from app.models import User
+from app.services import email
 from app.services.security import create_access_token
 
 
@@ -28,8 +29,12 @@ def db_session():
 
 
 @pytest.fixture
-def client(db_session):
+def client(db_session, monkeypatch):
     """Test client whose endpoints use the in-memory database."""
+    settings = email.get_settings().model_copy(update={
+        "smtp_host": None, "auth_dev_print_codes": True,
+    })
+    monkeypatch.setattr(email, "get_settings", lambda: settings)
     app.dependency_overrides[get_db] = lambda: db_session
     with TestClient(app) as test_client:
         yield test_client

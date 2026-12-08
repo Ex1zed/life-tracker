@@ -1,5 +1,6 @@
 import smtplib
 import ssl
+from email.headerregistry import Address
 from email.message import EmailMessage
 
 from app.config import get_settings
@@ -12,11 +13,13 @@ class EmailDeliveryError(Exception):
 def send_login_code(email: str, code: str) -> None:
     settings = get_settings()
     if not settings.smtp_host:
+        if not settings.auth_dev_print_codes:
+            raise EmailDeliveryError("Email delivery is not configured")
         print(f"[DEV] Login code for {email}: {code}", flush=True)
         return
     message = EmailMessage()
     message["Subject"] = "Life Tracker: код входа"
-    message["From"] = settings.smtp_from
+    message["From"] = Address(display_name="Life Tracker", addr_spec=str(settings.smtp_from))
     message["To"] = email
     message.set_content(
         f"Код входа в Life Tracker: {code}\n\n"

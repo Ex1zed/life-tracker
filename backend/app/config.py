@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     # Signs JWT and hashes login codes. Never commit the real value.
     secret_key: str
 
+    auth_dev_print_codes: bool = False
     smtp_host: str | None = None
     smtp_port: int | None = None
     smtp_security: Literal["starttls", "ssl"] = "starttls"
