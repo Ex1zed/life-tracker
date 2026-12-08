@@ -2,28 +2,17 @@
 
 An offline-first personal app for tracking quality of life: daily check-ins of mood, energy and productivity, sleep data, and insights based on your own history.
 
-> **Status:** work in progress — week 1 of a 12-week MVP plan. The daily check-in works end to end on the phone; the backend skeleton and database schema are in place.
-
 <img src="docs/checkin-screen.png" alt="Check-in screen" width="300">
 
-## Features
+## What works
 
-**Done**
+- Daily check-ins with mood, energy, productivity, and optional notes. Editing locks 24 hours after creation.
+- Sleep entries and a 1–10 quality scale, Apple Health import on iOS, and a configurable sleep goal.
+- Dashboard trends and local weekly Insights. Compare two non-overlapping rolling weeks, review recommendations and note context, and reopen saved reports without the model. [Local Ollama setup](docs/local-ai.md).
+- Email-code sign-in, offline storage, and two-way sync. Optional SMTP delivery uses TLS.
+- Scheduled reminders and an Android home-screen widget showing whether today's check-in is complete. It doesn't show scores, notes, or sleep.
 
-- Daily check-in: mood, energy and productivity on a 1–10 scale plus an optional note
-- One check-in per day: saving again updates the same record
-- Last 7 days list that updates live
-- Local SQLite database — works fully offline
-- Backend skeleton: FastAPI with health check, MySQL in Docker, full data model with migrations
-
-**Planned for the MVP**
-
-- Sign-in with email code, then Google and Apple
-- Sync between phone and server
-- Sleep tracking via Apple Health with a morning quality rating
-- Reminders: wind-down before bed, morning sleep rating, evening check-in
-- Dashboard with charts and a home screen widget
-- Weekly insights based on statistics (later — an AI assistant using function calling)
+Google and Apple sign-in and the iOS home-screen widget are not implemented.
 
 ## Tech stack
 
@@ -66,7 +55,7 @@ life-tracker/
 
 ## Getting started
 
-**Requirements:** Flutter 3.47+, Xcode (for iOS), Python 3.12, Docker Desktop.
+**Requirements:** Flutter 3.50.2, Python 3.12, Docker Compose, and Xcode for iOS or JDK 21 and Android SDK 37 for Android.
 
 ### Backend
 
@@ -86,14 +75,30 @@ uvicorn app.main:app --reload   # API docs at http://127.0.0.1:8000/docs
 
 ```bash
 cd app
-flutter pub get
-dart run build_runner build     # generate drift code
+flutter pub get --enforce-lockfile
 flutter run
 ```
+
+### Android review build
+
+With the backend running on the computer connected to the phone or emulator:
+
+```bash
+adb reverse tcp:8000 tcp:8000
+adb install life-tracker-android.apk
+```
+
+This debug APK points to the local backend and is not a Play Store release.
+Use `flutter build apk --debug` from `app/` to reproduce a local debug build.
+For real email delivery, set `SMTP_HOST`, `SMTP_FROM`, and optionally
+`SMTP_USERNAME` and `SMTP_PASSWORD` in the untracked `.env`; the default
+is STARTTLS on port 587. Use `SMTP_SECURITY=ssl` for implicit TLS on port 465.
+Without SMTP configuration, use the code printed by the local backend.
+The release will need separate signing and server configuration.
 
 ### Tests
 
 ```bash
-cd backend && pytest
-cd app && flutter test
+(cd backend && pytest)
+(cd app && dart analyze && flutter test --no-pub)
 ```
