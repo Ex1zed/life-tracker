@@ -45,6 +45,7 @@ class AuthController extends AsyncNotifier<bool> {
     await ref.read(reminderSchedulerProvider).cancelAll();
     await ref.read(appDatabaseProvider).clearAllData();
     state = const AsyncData(false);
+    await ref.read(checkinLauncherProvider).update(null);
   }
 
   /// Local data belongs to one account. The same account signing in again
@@ -64,5 +65,6 @@ class AuthController extends AsyncNotifier<bool> {
     if (state.value != true) return; // already signed out
     await ref.read(authRepositoryProvider).signOut();
     state = const AsyncData(false);
+    await ref.read(checkinLauncherProvider).update(null);
   }
 }

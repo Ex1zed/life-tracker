@@ -3,13 +3,16 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/local/app_database.dart';
 import '../data/providers.dart';
 import '../data/notifications/reminder_scheduler.dart';
+import '../features/checkin/checkin_providers.dart';
 import '../features/checkin/checkin_screen.dart';
 import '../features/dashboard/dashboard_screen.dart';
 import '../features/insights/insights_screen.dart';
 import '../features/settings/settings_providers.dart';
 import '../features/sleep/sleep_screen.dart';
+import 'dates.dart';
 
 /// Root screen with bottom navigation between the four main tabs.
 class AppShell extends ConsumerStatefulWidget {
@@ -39,6 +42,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     // The app came back from the background: catch up with the server.
     _lifecycle = AppLifecycleListener(onResume: _sync);
     _keepRemindersScheduled();
+    _watchLauncherStatus();
     _notificationTaps = ref
         .read(reminderSchedulerProvider)
         .taps
@@ -69,6 +73,22 @@ class _AppShellState extends ConsumerState<AppShell> {
         return value == null ? null : (value.bedtime, value.windDownMinutes);
       }),
       (_, times) => unawaited(scheduler.scheduleWindDown(times?.$1, times?.$2)),
+      fireImmediately: true,
+    );
+  }
+
+  void _watchLauncherStatus() {
+    final launcher = ref.read(checkinLauncherProvider);
+    if (!launcher.supported) return;
+    ref.listenManual<AsyncValue<List<DailyCheckin>>>(
+      recentCheckinsProvider,
+      (_, state) {
+        final data = state.asData;
+        if (data == null) return;
+        final today = toDateKey(ref.read(checkinRepositoryProvider).currentTime);
+        final completed = data.value.any((entry) => entry.date == today);
+        unawaited(launcher.update(completed ? today : null));
+      },
       fireImmediately: true,
     );
   }

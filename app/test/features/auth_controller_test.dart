@@ -1,6 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:life_tracker/data/home_widget/checkin_launcher.dart';
 import 'package:life_tracker/data/local/app_database.dart';
 import 'package:life_tracker/data/providers.dart';
 import 'package:life_tracker/data/remote/token_storage.dart';
@@ -10,8 +11,16 @@ import 'package:life_tracker/features/auth/auth_controller.dart';
 
 import '../helpers/fake_http.dart';
 
+class _FakeLauncher extends CheckinLauncher {
+  final dates = <String?>[];
+
+  @override
+  Future<void> update(String? date) async => dates.add(date);
+}
+
 void main() {
   late AppDatabase db;
+  late _FakeLauncher launcher;
   late InMemoryTokenStorage tokens;
   late ProviderContainer container;
 
@@ -24,6 +33,7 @@ void main() {
     meStatus = 200;
     db = AppDatabase(NativeDatabase.memory());
     tokens = InMemoryTokenStorage();
+    launcher = _FakeLauncher();
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
@@ -108,6 +118,7 @@ void main() {
 
     expect(signedIn(), isFalse);
     expect(tokens.token, isNull);
+    expect(launcher.dates, [null]);
     expect(await checkinCount(), 1);
   });
 

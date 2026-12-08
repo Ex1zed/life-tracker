@@ -57,6 +57,7 @@ class LocalReminderScheduler implements ReminderScheduler {
   final _plugin = FlutterLocalNotificationsPlugin();
   final _taps = StreamController<ReminderDestination>.broadcast();
   Future<void>? _ready;
+  Future<void>? _permission;
 
   /// Each kind of reminder has its own fixed id, so rescheduling replaces it.
   static const _eveningCheckinId = 1;
@@ -97,18 +98,28 @@ class LocalReminderScheduler implements ReminderScheduler {
     );
   }
 
+  Future<void> _requestPermission() => _permission ??= _requestPlatformPermission();
+
+  Future<void> _requestPlatformPermission() async {
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >()
+        ?.requestPermissions(alert: true, badge: true, sound: true);
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
+        ?.requestNotificationsPermission();
+  }
+
   @override
   Future<void> scheduleEveningCheckin(int? minutes) async {
     await _ensureReady();
     await _plugin.cancel(id: _eveningCheckinId);
     if (minutes == null) return;
 
-    // iOS shows the system prompt only once; afterwards this just returns.
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin
-        >()
-        ?.requestPermissions(alert: true, badge: true, sound: true);
+    await _requestPermission();
 
     await _plugin.zonedSchedule(
       id: _eveningCheckinId,
@@ -132,11 +143,7 @@ class LocalReminderScheduler implements ReminderScheduler {
     await _plugin.cancel(id: _morningSleepRatingId);
     if (minutes == null) return;
 
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin
-        >()
-        ?.requestPermissions(alert: true, badge: true, sound: true);
+    await _requestPermission();
 
     await _plugin.zonedSchedule(
       id: _morningSleepRatingId,
@@ -162,11 +169,7 @@ class LocalReminderScheduler implements ReminderScheduler {
     await _plugin.cancel(id: _windDownId);
     if (bedtimeMinutes == null || windDownMinutes == null) return;
 
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin
-        >()
-        ?.requestPermissions(alert: true, badge: true, sound: true);
+    await _requestPermission();
 
     final reminderMinutes = (bedtimeMinutes - windDownMinutes) % (24 * 60);
     await _plugin.zonedSchedule(
