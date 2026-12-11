@@ -98,6 +98,21 @@ void main() {
     child: const LifeTrackerApp(),
   );
 
+  testWidgets('registration and password sign-in expose different fields', (tester) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Создать аккаунт'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ник'), findsOneWidget);
+    expect(find.text('Почта'), findsOneWidget);
+    expect(find.text('Пароль'), findsOneWidget);
+    await tester.tap(find.text('Уже есть аккаунт'));
+    await tester.pumpAndSettle();
+    expect(find.text('Вход по нику'), findsOneWidget);
+    expect(find.text('Почта'), findsNothing);
+    expect(find.text('Пароль'), findsOneWidget);
+  });
+
   testWidgets('signed-in user sees the four tabs', (tester) async {
     await tester.pumpWidget(app(token: 'test-token'));
     await tester.pump(); // let the gate read the token

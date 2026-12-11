@@ -17,14 +17,23 @@ def send_login_code(email: str, code: str) -> None:
             raise EmailDeliveryError("Email delivery is not configured")
         print(f"[DEV] Login code for {email}: {code}", flush=True)
         return
+    send_account_email(
+        email,
+        "Life Tracker: код входа",
+        f"Код входа в Life Tracker: {code}\n\n"
+        "Код действует 10 минут. Если вы его не запрашивали, проигнорируйте письмо.",
+    )
+
+
+def send_account_email(email: str, subject: str, body: str) -> None:
+    settings = get_settings()
+    if not settings.smtp_host:
+        raise EmailDeliveryError("Email delivery is not configured")
     message = EmailMessage()
-    message["Subject"] = "Life Tracker: код входа"
+    message["Subject"] = subject
     message["From"] = Address(display_name="Life Tracker", addr_spec=str(settings.smtp_from))
     message["To"] = email
-    message.set_content(
-        f"Код входа в Life Tracker: {code}\n\n"
-        "Код действует 10 минут. Если вы его не запрашивали, проигнорируйте письмо."
-    )
+    message.set_content(body)
     tls = ssl.create_default_context()
     try:
         if settings.smtp_security == "ssl":

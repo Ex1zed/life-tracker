@@ -2,7 +2,15 @@ import 'package:dio/dio.dart';
 
 import '../remote/token_storage.dart';
 
-enum AuthError { invalidCode, tooManyRequests, network, unknown }
+enum AuthError {
+  invalidCode,
+  invalidCredentials,
+  usernameTaken,
+  invalidForm,
+  tooManyRequests,
+  network,
+  unknown,
+}
 
 /// Thrown by AuthRepository; the UI turns [error] into a message for the user.
 class AuthException implements Exception {
@@ -37,11 +45,41 @@ class AuthRepository {
     await _tokens.write(response.data!['access_token'] as String);
   }
 
+  Future<void> signInWithPassword(String username, String password) =>
+      _passwordSession('login', {'username': username, 'password': password});
+
+  Future<void> registerWithPassword(
+    String username,
+    String password,
+    String email,
+  ) => _passwordSession('register', {
+    'username': username,
+    'password': password,
+    'email': email,
+  });
+
+  Future<void> _passwordSession(String action, Map<String, String> data) async {
+    final url = Uri.tryParse(_dio.options.baseUrl);
+    const localHosts = {'localhost', '127.0.0.1', '::1', '10.0.2.2'};
+    if (url == null ||
+        (url.scheme != 'https' && !(url.scheme == 'http' && localHosts.contains(url.host)))) {
+      throw const AuthException(AuthError.network);
+    }
+    final response = await _guard(
+      () =>
+          _dio.post<Map<String, dynamic>>('/auth/password/$action', data: data),
+    );
+    final token = response.data?['access_token'];
+    if (token is! String || token.isEmpty) {
+      throw const AuthException(AuthError.unknown);
+    }
+    await _tokens.write(token);
+  }
+
   /// The signed-in user from GET /me. A record: two named values,
   /// no separate class needed for something this small.
   Future<({String id, String? email})> fetchMe() async {
-    final response =
-        await _guard(() => _dio.get<Map<String, dynamic>>('/me'));
+    final response = await _guard(() => _dio.get<Map<String, dynamic>>('/me'));
     final data = response.data!;
     return (id: data['id'] as String, email: data['email'] as String?);
   }
@@ -58,6 +96,11 @@ class AuthRepository {
     } on DioException catch (e) {
       final status = e.response?.statusCode;
       if (status == 400) throw const AuthException(AuthError.invalidCode);
+      if (status == 401) {
+        throw const AuthException(AuthError.invalidCredentials);
+      }
+      if (status == 409) throw const AuthException(AuthError.usernameTaken);
+      if (status == 422) throw const AuthException(AuthError.invalidForm);
       if (status == 429) throw const AuthException(AuthError.tooManyRequests);
       if (e.response == null) throw const AuthException(AuthError.network);
       throw const AuthException(AuthError.unknown);

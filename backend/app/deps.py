@@ -25,12 +25,12 @@ def get_current_user(
     if credentials is None:
         raise unauthorized
     try:
-        user_id = decode_access_token(credentials.credentials)
+        user_id, version = decode_access_token(credentials.credentials)
     except InvalidToken:
         raise unauthorized from None
 
     user = db.get(User, user_id)  # lookup by primary key
-    if user is None:  # valid token, but the user was deleted
+    if user is None or user.session_version != version:
         raise unauthorized
     return user
 

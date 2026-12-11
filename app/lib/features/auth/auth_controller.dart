@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/providers.dart';
+import '../../data/repositories/auth_repository.dart';
 
 /// Whether the user is signed in. The whole app switches on this value.
-final authControllerProvider =
-    AsyncNotifierProvider<AuthController, bool>(AuthController.new);
+final authControllerProvider = AsyncNotifierProvider<AuthController, bool>(
+  AuthController.new,
+);
 
 class AuthController extends AsyncNotifier<bool> {
   /// sync_state key: which account the local data belongs to.
@@ -24,8 +26,23 @@ class AuthController extends AsyncNotifier<bool> {
 
   /// Throws AuthException on failure; the login screen shows the message.
   Future<void> verifyCode(String email, String code) async {
+    await _signIn((auth) => auth.verifyCode(email, code));
+  }
+
+  Future<void> signInWithPassword(String username, String password) =>
+      _signIn((auth) => auth.signInWithPassword(username, password));
+
+  Future<void> registerWithPassword(
+    String username,
+    String password,
+    String email,
+  ) => _signIn((auth) => auth.registerWithPassword(username, password, email));
+
+  Future<void> _signIn(
+    Future<void> Function(AuthRepository) authenticate,
+  ) async {
     final auth = ref.read(authRepositoryProvider);
-    await auth.verifyCode(email, code);
+    await authenticate(auth);
     try {
       final me = await auth.fetchMe();
       await _claimLocalData(me.id);

@@ -22,6 +22,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   final _emailController = TextEditingController();
   final _codeController = TextEditingController();
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _passwordMode = false;
+  bool _register = false;
   bool _codeSent = false;
   bool _busy = false;
   String? _error;
@@ -37,15 +41,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       setState(() => _error = 'Введи почту, например you@example.com');
       return;
     }
-    await _run(
-      () async {
-        await ref.read(authRepositoryProvider).requestCode(_email);
-        if (!mounted) return;
-        setState(() => _codeSent = true);
-        _startResendCountdown();
-      },
-      tooManyMessage: 'Подожди минуту перед новым запросом кода',
-    );
+    await _run(() async {
+      await ref.read(authRepositoryProvider).requestCode(_email);
+      if (!mounted) return;
+      setState(() => _codeSent = true);
+      _startResendCountdown();
+    }, tooManyMessage: 'Подожди минуту перед новым запросом кода');
   }
 
   Future<void> _verifyCode() async {
@@ -91,6 +92,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           AuthError.invalidCode => 'Неверный или просроченный код',
           AuthError.tooManyRequests => tooManyMessage,
           AuthError.network => 'Нет связи с сервером. Проверь интернет',
+          AuthError.invalidCredentials => 'Неверный ник или пароль',
+          AuthError.usernameTaken => 'Этот ник уже занят',
+          AuthError.invalidForm => 'Проверь ник, пароль и почту',
           AuthError.unknown => 'Что-то пошло не так. Попробуй ещё раз',
         };
       });
@@ -111,6 +115,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void dispose() {
     _resendTimer?.cancel();
     _emailController.dispose();
+    _usernameController.dispose();
+    _passwordController.dispose();
     _codeController.dispose();
     super.dispose();
   }
@@ -143,13 +149,114 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             // Fades between the two steps instead of jumping.
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 250),
-              child: _codeSent ? _codeStep() : _emailStep(),
+              child: _passwordMode
+                  ? _passwordStep()
+                  : (_codeSent ? _codeStep() : _emailStep()),
             ),
           ],
         ),
       ),
     );
   }
+
+  void _switchMode({required bool password, bool register = false}) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _error = null;
+      _passwordController.clear();
+      _codeController.clear();
+      _codeSent = false;
+      _passwordMode = password;
+      _register = register;
+    });
+  }
+
+  Future<void> _submitPassword() async {
+    if (_busy) return;
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    if (!RegExp(r'^[a-zA-Z0-9_]{3,32}$').hasMatch(username)) {
+      setState(
+        () => _error = 'Ник: 3–32 латинские буквы, цифры или подчёркивания',
+      );
+      return;
+    }
+    if (password.isEmpty ||
+        (_register && (password.length < 12 || !_email.contains('@')))) {
+      setState(
+        () => _error = _register
+            ? 'Укажи почту и пароль не короче 12 символов'
+            : 'Введи пароль',
+      );
+      return;
+    }
+    await _run(() async {
+      final auth = ref.read(authControllerProvider.notifier);
+      if (_register) {
+        await auth.registerWithPassword(username, password, _email);
+      } else {
+        await auth.signInWithPassword(username, password);
+      }
+    }, tooManyMessage: 'Слишком много попыток. Попробуй через минуту.');
+  }
+
+  Widget _passwordStep() => AutofillGroup(
+    key: ValueKey(_register ? 'register-step' : 'password-step'),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _StepTitle(_register ? 'Создать аккаунт' : 'Вход по нику'),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _usernameController,
+          enabled: !_busy,
+          autocorrect: false,
+          autofillHints: const [AutofillHints.username],
+          decoration: const InputDecoration(labelText: 'Ник'),
+        ),
+        const SizedBox(height: 12),
+        if (_register) ...[
+          TextField(
+            controller: _emailController,
+            enabled: !_busy,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            decoration: const InputDecoration(labelText: 'Почта'),
+          ),
+          const SizedBox(height: 12),
+        ],
+        TextField(
+          controller: _passwordController,
+          enabled: !_busy,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          autofillHints: [
+            _register ? AutofillHints.newPassword : AutofillHints.password,
+          ],
+          onSubmitted: (_) => _submitPassword(),
+          decoration: const InputDecoration(labelText: 'Пароль'),
+        ),
+        if (_error != null) _ErrorBox(_error!),
+        const SizedBox(height: 16),
+        _PrimaryButton(
+          label: _register ? 'Зарегистрироваться' : 'Войти',
+          busy: _busy,
+          onPressed: _submitPassword,
+        ),
+        TextButton(
+          onPressed: _busy
+              ? null
+              : () => _switchMode(password: true, register: !_register),
+          child: Text(_register ? 'Уже есть аккаунт' : 'Создать аккаунт'),
+        ),
+        TextButton(
+          onPressed: _busy ? null : () => _switchMode(password: false),
+          child: const Text('Войти по коду из письма'),
+        ),
+      ],
+    ),
+  );
 
   Widget _emailStep() {
     final colors = AppColors.of(context);
@@ -181,6 +288,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           label: 'Получить код',
           busy: _busy,
           onPressed: _requestCode,
+        ),
+        TextButton(
+          onPressed: _busy ? null : () => _switchMode(password: true),
+          child: const Text('Войти по нику и паролю'),
+        ),
+        TextButton(
+          onPressed: _busy
+              ? null
+              : () => _switchMode(password: true, register: true),
+          child: const Text('Создать аккаунт'),
         ),
       ],
     );
@@ -270,13 +387,13 @@ class BrandMark extends StatelessWidget {
     final unit = size / 64; // proportions are drawn for a 64 px mark
 
     Widget bar(double height, Color color) => Container(
-          width: 8 * unit,
-          height: height * unit,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(4 * unit),
-          ),
-        );
+      width: 8 * unit,
+      height: height * unit,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(4 * unit),
+      ),
+    );
 
     return Container(
       width: size,

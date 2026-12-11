@@ -89,7 +89,7 @@ def sign_in_with_code(db: Session, email: str, code: str) -> str:
     db.delete(auth_code)  # a code works only once
     user = _get_or_create_email_user(db, email)
     db.commit()  # code deletion and user creation are saved together
-    return create_access_token(user.id)
+    return create_access_token(user.id, user.session_version)
 
 
 def _get_or_create_email_user(db: Session, email: str) -> User:

@@ -14,15 +14,15 @@ class InvalidToken(Exception):
     """The token is malformed, has a bad signature, or has expired."""
 
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, session_version: int = 0) -> str:
     """Signed JWT whose "sub" (subject) is the user id."""
     now = datetime.now(UTC)
-    payload = {"sub": user_id, "iat": now, "exp": now + ACCESS_TOKEN_TTL}
+    payload = {"sub": user_id, "ver": session_version, "iat": now, "exp": now + ACCESS_TOKEN_TTL}
     return jwt.encode(payload, get_settings().secret_key, algorithm=ALGORITHM)
 
 
-def decode_access_token(token: str) -> str:
-    """Returns the user id from a valid token, otherwise raises InvalidToken."""
+def decode_access_token(token: str) -> tuple[str, int]:
+    """Returns the user id and session version from a valid token, otherwise raises InvalidToken."""
     try:
         payload = jwt.decode(
             token,
@@ -32,4 +32,7 @@ def decode_access_token(token: str) -> str:
         )
     except jwt.InvalidTokenError:
         raise InvalidToken from None
-    return payload["sub"]
+    version = payload.get("ver", 0)
+    if type(version) is not int or version < 0:
+        raise InvalidToken
+    return payload["sub"], version
