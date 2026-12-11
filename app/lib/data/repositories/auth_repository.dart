@@ -59,12 +59,7 @@ class AuthRepository {
   });
 
   Future<void> _passwordSession(String action, Map<String, String> data) async {
-    final url = Uri.tryParse(_dio.options.baseUrl);
-    const localHosts = {'localhost', '127.0.0.1', '::1', '10.0.2.2'};
-    if (url == null ||
-        (url.scheme != 'https' && !(url.scheme == 'http' && localHosts.contains(url.host)))) {
-      throw const AuthException(AuthError.network);
-    }
+    _requireSecureUrl();
     final response = await _guard(
       () =>
           _dio.post<Map<String, dynamic>>('/auth/password/$action', data: data),
@@ -74,6 +69,39 @@ class AuthRepository {
       throw const AuthException(AuthError.unknown);
     }
     await _tokens.write(token);
+  }
+
+  void _requireSecureUrl() {
+    final url = Uri.tryParse(_dio.options.baseUrl);
+    const localHosts = {'localhost', '127.0.0.1', '::1', '10.0.2.2'};
+    if (url == null ||
+        (url.scheme != 'https' &&
+            !(url.scheme == 'http' && localHosts.contains(url.host)))) {
+      throw const AuthException(AuthError.network);
+    }
+  }
+
+  Future<void> requestPasswordReset(String username) =>
+      _accountAction('recovery/request', {'username': username});
+
+  Future<void> resetPassword(String username, String code, String password) =>
+      _accountAction('recovery/complete', {
+        'username': username,
+        'code': code,
+        'password': password,
+      });
+
+  Future<void> requestEmailConfirmation() => _accountAction('email/request');
+
+  Future<void> confirmEmail(String code) =>
+      _accountAction('email/verify', {'code': code});
+
+  Future<void> _accountAction(
+    String action, [
+    Map<String, String>? data,
+  ]) async {
+    _requireSecureUrl();
+    await _guard(() => _dio.post('/auth/password/$action', data: data));
   }
 
   /// The signed-in user from GET /me. A record: two named values,

@@ -66,3 +66,27 @@ def test_validation_never_echoes_password(password_client):
     })
     assert response.status_code == 422
     assert "secret123" not in response.text
+
+
+def test_verify_recover_and_revoke_old_sessions(password_client, monkeypatch):
+    from app.services import account_mail
+    sent = []
+    monkeypatch.setattr(account_mail, "send_account_email", lambda *args: sent.append(args))
+    client = password_client
+    token = register(client).json()["access_token"]
+    auth = {"Authorization": f"Bearer {token}"}
+    assert client.post(BASE + "/recovery/request", json={"username": "Egor_123"}).status_code == 202
+    assert not sent
+    assert client.post(BASE + "/email/request", headers=auth).status_code == 202
+    confirmation = sent[-1][2].split()[1]
+    assert client.post(BASE + "/email/verify", json={"code": confirmation}, headers=auth).status_code == 200
+    assert client.get("/api/v1/me", headers=auth).json()["email"] == "new@example.com"
+    assert client.post(BASE + "/recovery/request", json={"username": "Egor_123"}).status_code == 202
+    assert len(sent) == 2 and sent[-1][0] == "new@example.com"
+    reset = sent[-1][2].split()[1]
+    request = {"username": "Egor_123", "code": reset, "password": "replacement-test-pass"}
+    assert client.post(BASE + "/recovery/complete", json=request).status_code == 200
+    assert client.post(BASE + "/recovery/complete", json=request).status_code == 400
+    assert client.get("/api/v1/me", headers=auth).status_code == 401
+    assert client.post(BASE + "/login", json={"username": "egor_123", "password": PASSWORD}).status_code == 401
+    assert client.post(BASE + "/login", json={"username": "egor_123", "password": request["password"]}).status_code == 200

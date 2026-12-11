@@ -98,7 +98,9 @@ void main() {
     child: const LifeTrackerApp(),
   );
 
-  testWidgets('registration and password sign-in expose different fields', (tester) async {
+  testWidgets('registration and password sign-in expose different fields', (
+    tester,
+  ) async {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
     await tester.tap(find.text('Создать аккаунт'));

@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../data/providers.dart';
 import '../../data/repositories/auth_repository.dart';
 import 'auth_controller.dart';
+import 'account_mail_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -250,6 +251,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               : () => _switchMode(password: true, register: !_register),
           child: Text(_register ? 'Уже есть аккаунт' : 'Создать аккаунт'),
         ),
+        if (!_register)
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AccountMailScreen(
+                        recover: true,
+                        initialUsername: _usernameController.text.trim(),
+                      ),
+                    ),
+                  ),
+            child: const Text('Забыл пароль?'),
+          ),
         TextButton(
           onPressed: _busy ? null : () => _switchMode(password: false),
           child: const Text('Войти по коду из письма'),

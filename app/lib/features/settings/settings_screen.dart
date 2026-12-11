@@ -1,3 +1,5 @@
+import '../auth/account_mail_screen.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -199,6 +201,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
             children: [
               const _SectionHeader('Аккаунт'),
+              if (email.hasValue && email.value == null)
+                ListTile(
+                  leading: const Icon(Icons.mark_email_unread_outlined),
+                  title: const Text('Подтвердить почту'),
+                  subtitle: const Text(
+                    'Для восстановления пароля и отправки сводок',
+                  ),
+                  onTap: () async {
+                    final confirmed = await Navigator.of(context).push<bool>(
+                      MaterialPageRoute<bool>(
+                        builder: (_) => const AccountMailScreen(),
+                      ),
+                    );
+                    if (mounted && confirmed == true) {
+                      ref.invalidate(myEmailProvider);
+                    }
+                  },
+                ),
+
               Card(
                 clipBehavior: Clip.antiAlias,
                 child: ListTile(
