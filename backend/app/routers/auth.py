@@ -31,9 +31,11 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 )
 def request_email_code(
     body: EmailCodeRequest,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Send a 6-digit sign-in code to the given email."""
+    _password_budget(request, db, mail=True)
     try:
         auth_service.request_login_code(db, body.email)
     except auth_service.CodeRequestTooSoon:

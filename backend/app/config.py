@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     secret_key: str
 
     auth_dev_print_codes: bool = False
+    mail_transport: Literal["smtp", "apps_script"] = "smtp"
+    apps_script_url: SecretStr | None = None
+    apps_script_key: SecretStr | None = None
     smtp_host: str | None = None
     smtp_port: int | None = None
     smtp_security: Literal["starttls", "ssl"] = "starttls"
@@ -33,6 +36,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_mail_settings(self) -> Self:
+        if self.mail_transport == "apps_script":
+            if not self.apps_script_url or not self.apps_script_key or self.auth_dev_print_codes:
+                raise ValueError("Apps Script requires URL and key; dev code printing must be disabled")
+            return self
         if self.smtp_host and not self.smtp_from:
             raise ValueError("SMTP_FROM is required when SMTP_HOST is set")
         if (self.smtp_username is None) != (self.smtp_password is None):

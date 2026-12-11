@@ -4,6 +4,7 @@ from email.headerregistry import Address
 from email.message import EmailMessage
 
 from app.config import get_settings
+from app.services import apps_script
 
 
 class EmailDeliveryError(Exception):
@@ -12,7 +13,7 @@ class EmailDeliveryError(Exception):
 
 def send_login_code(email: str, code: str) -> None:
     settings = get_settings()
-    if not settings.smtp_host:
+    if settings.mail_transport == 'smtp' and not settings.smtp_host:
         if not settings.auth_dev_print_codes:
             raise EmailDeliveryError("Email delivery is not configured")
         print(f"[DEV] Login code for {email}: {code}", flush=True)
@@ -27,6 +28,10 @@ def send_login_code(email: str, code: str) -> None:
 
 def send_account_email(email: str, subject: str, body: str) -> None:
     settings = get_settings()
+    if settings.mail_transport == "apps_script":
+        if not apps_script.deliver(settings, email, subject, body):
+            raise EmailDeliveryError("Email delivery unavailable")
+        return
     if not settings.smtp_host:
         raise EmailDeliveryError("Email delivery is not configured")
     message = EmailMessage()

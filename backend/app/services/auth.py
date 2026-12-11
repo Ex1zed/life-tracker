@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import AuthCode, AuthIdentity, AuthProvider, User
 from app.models.common import utc_now
-from app.services.email import send_login_code
+from app.services.email import EmailDeliveryError, send_login_code
 from app.services.security import create_access_token
 
 CODE_TTL = timedelta(minutes=10)
@@ -65,9 +65,13 @@ def request_login_code(db: Session, email: str) -> None:
             created_at=now,
         )
     )
+    db.flush()
+    try:
+        send_login_code(email, code)
+    except EmailDeliveryError:
+        db.rollback()
+        raise
     db.commit()
-
-    send_login_code(email, code)
 
 
 def sign_in_with_code(db: Session, email: str, code: str) -> str:
