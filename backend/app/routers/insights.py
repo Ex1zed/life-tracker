@@ -1,3 +1,4 @@
+import hmac
 import json
 import logging
 import re
@@ -5,10 +6,15 @@ from os import getenv
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_db
 from app.deps import CurrentUser
+from app.services import email, passwords
 
 router = APIRouter(prefix="/insights", tags=["insights"])
 OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
@@ -98,6 +104,7 @@ class WeeklyAnalysis(BaseModel):
     summary: Annotated[str, Field(min_length=1, max_length=700)]
     next_step: Annotated[str, Field(min_length=1, max_length=400)]
     note_context: Annotated[str, Field(max_length=400)] | None = None
+    email_signature: str | None = None
     model_used: bool = True
     headline: str
     sleep_goal_minutes: SleepGoalMinutes = LEGACY_SLEEP_GOAL
@@ -371,10 +378,52 @@ def generate_weekly_analysis(model: str, stats: WeeklyStats) -> WeeklyAnalysis:
 
 
 @router.post("/weekly", response_model=WeeklyAnalysis)
-def weekly(body: WeeklyStats, _user: CurrentUser) -> WeeklyAnalysis:
+def weekly(body: WeeklyStats, user: CurrentUser) -> WeeklyAnalysis:
     model = getenv("OLLAMA_INSIGHTS_MODEL", "").strip()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*:[a-zA-Z0-9._-]+", model):
         raise HTTPException(503, "Local insights are not configured")
     if "cloud" in model.lower():
         raise HTTPException(503, "Cloud models are not supported")
-    return generate_weekly_analysis(model, body)
+    report = generate_weekly_analysis(model, body)
+    if owner := getattr(user, "id", None):
+        report.email_signature = _email_signature(owner, report.headline, report.recommendations)
+    return report
+
+
+def _email_signature(owner: str, headline: str, recommendations: list[str]) -> str:
+    # Bind just the server-rendered, note-free sections to their owner.
+    payload = json.dumps(["weekly-email-v1", owner, headline, recommendations])
+    return hmac.digest(get_settings().secret_key.encode(), payload.encode(), "sha256").hex()
+
+
+class WeeklyEmail(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    headline: Annotated[str, Field(min_length=1, max_length=700)]
+    recommendations: Annotated[list[Annotated[str, Field(min_length=1, max_length=400)]],
+                               Field(min_length=1, max_length=2)]
+    email_signature: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+@router.post("/weekly/email", status_code=204)
+def email_weekly(
+    body: WeeklyEmail, request: Request, user: CurrentUser, db: Annotated[Session, Depends(get_db)],
+) -> None:
+    recipient = user.email
+    if not recipient:
+        raise HTTPException(403, "Verify your email first")
+    expected = _email_signature(user.id, body.headline, body.recommendations)
+    if not hmac.compare_digest(expected, body.email_signature):
+        raise HTTPException(422, "Invalid weekly report")
+    try:
+        passwords.spend_budget(db, request.client.host if request.client else "unknown", mail=True)
+    except passwords.PasswordRateLimited:
+        raise HTTPException(429, "Too many requests", headers={"Retry-After": "60"}) from None
+
+    title = "Life Tracker — Итоги недели"
+    steps = "\n".join(f"{i}. {item}" for i, item in enumerate(body.recommendations, 1))
+    try:
+        email.send_account_email(
+            recipient, title, f"{title}\n\nВывод\n{body.headline}\n\nРекомендации\n{steps}",
+        )
+    except email.EmailDeliveryError:
+        raise HTTPException(503, "Email delivery unavailable") from None

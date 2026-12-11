@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/sleep_goal.dart';
 import '../../core/theme.dart';
+import 'weekly_email_button.dart';
 
 class WeeklyReport {
   const WeeklyReport({
@@ -12,6 +13,7 @@ class WeeklyReport {
     this.comparison,
     this.dayExample,
     this.noteContext,
+    this.emailSignature,
   });
 
   factory WeeklyReport.fromJson(Map<String, dynamic> json) {
@@ -40,6 +42,7 @@ class WeeklyReport {
           : null,
       dayExample: text(json['day_example']),
       noteContext: text(json['note_context']),
+      emailSignature: text(json['email_signature']),
     );
   }
 
@@ -51,6 +54,7 @@ class WeeklyReport {
     if (comparison case final value?) 'comparison': value.toJson(),
     'day_example': dayExample,
     'note_context': noteContext,
+    if (emailSignature != null) 'email_signature': emailSignature,
   };
 
   final int sleepGoalMinutes;
@@ -60,6 +64,7 @@ class WeeklyReport {
   final WeekComparison? comparison;
   final String? dayExample;
   final String? noteContext;
+  final String? emailSignature;
 }
 
 class WeekComparison {
@@ -188,6 +193,13 @@ class WeeklyReportSections extends StatelessWidget {
             ],
           ],
         ),
+        if (report.emailSignature case final signature?)
+          WeeklyEmailButton(
+            key: ValueKey(signature),
+            signature: signature,
+            headline: report.headline,
+            recommendations: report.recommendations,
+          ),
         if (report.dayExample != null || report.noteContext != null) ...[
           const SizedBox(height: 12),
           Card(
