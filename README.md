@@ -15,7 +15,7 @@ Life Tracker is an offline-first course project for tracking mood, energy, produ
 - Sleep entries, a 1–10 sleep quality scale, and a configurable sleep goal.
 - Weekly Insights compare days against the sleep goal, use check-in notes for context, and suggest what to try next. Reports are saved on the device and can be reopened without rerunning the model. The comparisons show patterns, not causes. See [local Ollama and Qwen setup](docs/local-ai.md).
 - Local SQLite storage and sync with a FastAPI/MySQL server.
-- Nickname and password registration and sign-in. Email confirmation, password recovery, email-code sign-in, and manually sending a note-free summary require a configured sender. The current HTTPS sender is implemented; real inbox delivery on the current iOS build is still to be verified. See [email setup](docs/email-login.md).
+- Nickname and password registration and sign-in. Email confirmation, password recovery, email-code sign-in, and manually sending a note-free summary require a configured sender. Real sign-in codes have arrived in Gmail and Mail.ru using the Apps Script sender. Live delivery for account confirmation, password recovery, and weekly summaries has not yet been verified. See [email setup](docs/email-login.md).
 
 ## Tech stack
 
