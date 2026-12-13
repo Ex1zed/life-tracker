@@ -4,8 +4,18 @@ import '../../core/dates.dart';
 import '../../data/local/app_database.dart';
 import '../../data/providers.dart';
 
-DateTime weekStart(DateTime today) =>
-    DateTime(today.year, today.month, today.day - 6);
+DateTime insightStart(DateTime end, int length) =>
+    DateTime(end.year, end.month, end.day - length + 1);
+
+DateTime weekStart(DateTime today) => insightStart(today, 7);
+
+final insightsDayCheckinProvider = StreamProvider.autoDispose
+    .family<List<DailyCheckin>, String>(
+      (ref, date) => ref
+          .watch(checkinRepositoryProvider)
+          .watchForDate(date)
+          .map((row) => [?row]),
+    );
 
 final insightsSleepProvider = StreamProvider.autoDispose
     .family<List<SleepEntry>, String>(
@@ -30,13 +40,18 @@ class InsightDay {
     return String.fromCharCodes(note.runes.take(500));
   }
 
-  Map<String, Object> toModelData(int day) => {
+  String? _notePreview(int limit) {
+    final note = noteForAnalysis;
+    return note == null ? null : String.fromCharCodes(note.runes.take(limit));
+  }
+
+  Map<String, Object> toModelData(int day, {int noteLimit = 500}) => {
     'day': day,
     if (checkin case final scores?) ...{
       'mood': scores.mood,
       'energy': scores.energy,
       'productivity': scores.productivity,
-      'note': ?noteForAnalysis,
+      if (noteLimit > 0) 'note': ?_notePreview(noteLimit),
     },
     'sleep_minutes': ?sleepMinutes,
     'sleep_quality': ?sleep?.quality,
@@ -49,8 +64,15 @@ List<InsightDay> buildInsightWeek(
   DateTime today,
   List<DailyCheckin> checkins,
   List<SleepEntry> sleep,
+) => buildInsightPeriod(today, 7, checkins, sleep);
+
+List<InsightDay> buildInsightPeriod(
+  DateTime end,
+  int length,
+  List<DailyCheckin> checkins,
+  List<SleepEntry> sleep,
 ) {
-  final start = weekStart(today);
+  final start = insightStart(end, length);
   final scores = {
     for (final row in checkins)
       if (row.deletedAt == null) row.date: row,
@@ -71,7 +93,7 @@ List<InsightDay> buildInsightWeek(
       nights[day] = entry;
     }
   }
-  return List.generate(7, (i) {
+  return List.generate(length, (i) {
     final date = DateTime(start.year, start.month, start.day + i);
     final key = toDateKey(date);
     return InsightDay(date, scores[key], nights[key]);

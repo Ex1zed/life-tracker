@@ -191,7 +191,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('7 ч 30 мин'), findsOneWidget);
     expect((await SettingsRepository(db).get()).sleepGoalMinutes, 450);
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('Назад'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Инсайты').last);
     await tester.pumpAndSettle();

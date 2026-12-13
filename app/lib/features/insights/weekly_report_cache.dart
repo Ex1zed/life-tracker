@@ -16,12 +16,30 @@ class WeeklyReportInput {
   WeeklyReportInput(List<InsightDay> days, this.sleepGoalMinutes)
     : start = toDateKey(days.first.date),
       end = toDateKey(days.last.date),
-      _weekData = {
-        'first_weekday': days.first.date.weekday,
-        'days': [
-          for (var i = 0; i < days.length; i++) days[i].toModelData(i + 1),
-        ],
-      };
+      _weekData = _analysisInput(days);
+
+  static Map<String, Object?> _analysisInput(List<InsightDay> days) {
+    final sampledDays = days.length == 30
+        ? days.reversed
+              .where((day) => day.noteForAnalysis != null)
+              .take(3)
+              .toSet()
+        : null;
+    return {
+      'first_weekday': days.first.date.weekday,
+      'days': [
+        for (var i = 0; i < days.length; i++)
+          days[i].toModelData(
+            i + 1,
+            noteLimit: sampledDays == null
+                ? 500
+                : sampledDays.contains(days[i])
+                ? 160
+                : 0,
+          ),
+      ],
+    };
+  }
 
   final String start;
   final String end;

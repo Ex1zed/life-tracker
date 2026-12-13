@@ -23,7 +23,15 @@ class SavedReportsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final period = _period;
     final reports = ref.watch(_savedReportsProvider);
-    final title = period == null ? 'Сохранённые отчёты' : 'Отчёт за неделю';
+    final from = period == null ? null : DateTime.parse(period.$1);
+    final isWeek =
+        from != null &&
+        toDateKey(DateTime(from.year, from.month, from.day + 6)) == period?.$2;
+    final title = period == null
+        ? 'Сохранённые отчёты'
+        : isWeek
+        ? 'Отчёт за неделю'
+        : 'Отчёт';
     final theme = Theme.of(context);
     final titleStyle =
         theme.appBarTheme.titleTextStyle ?? theme.textTheme.titleLarge!;

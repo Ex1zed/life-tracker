@@ -20,6 +20,9 @@ class LifeTrackerApp extends ConsumerWidget {
 
     return MaterialApp(
       title: 'Life Tracker',
+      locale: const Locale('ru'),
+      supportedLocales: const [Locale('ru')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
       theme: lightTheme,
       darkTheme: darkTheme,

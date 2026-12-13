@@ -34,12 +34,19 @@ bool isLocalInsightsApi(String url) {
           (ip[0] == 172 && ip[1]! >= 16 && ip[1]! <= 31));
 }
 
-final weeklyAnalyzerProvider = Provider<WeeklyAnalyzer?>((ref) {
+final weeklyAnalyzerProvider = Provider<WeeklyAnalyzer?>(
+  (ref) => _createAnalyzer(ref, '/insights/weekly', 7),
+);
+final periodAnalyzerProvider = Provider.family<WeeklyAnalyzer?, int>(
+  (ref, length) => _createAnalyzer(ref, '/insights/period', length),
+);
+
+WeeklyAnalyzer? _createAnalyzer(Ref ref, String path, int length) {
   if (!isLocalInsightsApi(apiBaseUrl)) return null;
   final dio = ref.watch(dioProvider);
   return (stats) async {
     final result = await dio.post<Map<String, dynamic>>(
-      '/insights/weekly',
+      path,
       data: stats,
       options: Options(
         receiveTimeout: const Duration(seconds: 85),
@@ -48,9 +55,13 @@ final weeklyAnalyzerProvider = Provider<WeeklyAnalyzer?>((ref) {
     );
     final body = result.data;
     if (body == null) throw const FormatException('Empty weekly analysis');
-    return WeeklyReport.fromJson(body);
+    final report = WeeklyReport.fromJson(body);
+    if (report.periodDays != length) {
+      throw const FormatException('Unexpected report period');
+    }
+    return report;
   };
-});
+}
 
 String weeklyAnalysisError(Object error) {
   if (error is FormatException) {
@@ -91,8 +102,13 @@ class WeeklyAnalysisCard extends ConsumerWidget {
     final input = WeeklyReportInput(days, sleepGoalMinutes);
     final period = (input.start, input.end);
     final analysis = ref.watch(_analysisProvider(period));
-    final analyze = ref.watch(weeklyAnalyzerProvider);
-    final eligible = count >= 3 || hasNotes;
+    final isWeek = days.length == 7;
+    final analyze = isWeek
+        ? ref.watch(weeklyAnalyzerProvider)
+        : ref.watch(periodAnalyzerProvider(days.length));
+    final eligible = isWeek
+        ? count >= 3 || hasNotes
+        : count > 0 || days.any((day) => day.sleep != null);
     final saved = analysis.saved;
     final stale = saved != null && !saved.matches(input);
     return Column(
@@ -111,14 +127,20 @@ class WeeklyAnalysisCard extends ConsumerWidget {
         if (analysis.storageMessage case final message?) Text(message),
         if (!analysis.restoring)
           if (!eligible)
-            const Text(
-              'Для разбора сохраните заметку или заполните три чек-ина.',
+            Text(
+              isWeek
+                  ? 'Для разбора сохраните заметку или заполните три чек-ина.'
+                  : 'Добавьте сон или дневную оценку за этот период.',
             )
           else if (analyze == null)
-            const Text('Новый разбор пока недоступен. Данные недели ниже.')
+            const Text('Анализ доступен при подключении к локальному серверу.')
           else ...[
             if (hasNotes && saved == null)
-              const Text('Разбор учитывает заметки из «Сегодня».'),
+              Text(
+                days.length == 30
+                    ? 'Анализ учитывает до трёх последних заметок из «Сегодня».'
+                    : 'Анализ учитывает заметки из «Сегодня».',
+              ),
             TextButton(
               onPressed: analysis.loading
                   ? null

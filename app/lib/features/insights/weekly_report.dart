@@ -14,6 +14,7 @@ class WeeklyReport {
     this.dayExample,
     this.noteContext,
     this.emailSignature,
+    this.periodDays = 7,
   });
 
   factory WeeklyReport.fromJson(Map<String, dynamic> json) {
@@ -31,14 +32,19 @@ class WeeklyReport {
     if (goal is! int || !sleepGoalOptions.contains(goal)) {
       throw const FormatException('Invalid sleep goal');
     }
+    final periodDays = json['period_days'] ?? 7;
+    if (periodDays is! int || !const [1, 7, 30].contains(periodDays)) {
+      throw const FormatException('Invalid report period');
+    }
     final comparison = json['comparison'];
     return WeeklyReport(
       sleepGoalMinutes: goal,
+      periodDays: periodDays,
       headline: headline,
       recommendations: recommendations,
       modelUsed: json['model_used'] != false,
       comparison: comparison is Map<String, dynamic>
-          ? WeekComparison.fromJson(comparison)
+          ? WeekComparison.fromJson(comparison, periodDays: periodDays)
           : null,
       dayExample: text(json['day_example']),
       noteContext: text(json['note_context']),
@@ -49,6 +55,7 @@ class WeeklyReport {
   Map<String, Object?> toJson() => {
     'sleep_goal_minutes': sleepGoalMinutes,
     'headline': headline,
+    if (periodDays != 7) 'period_days': periodDays,
     'recommendations': recommendations,
     'model_used': modelUsed,
     if (comparison case final value?) 'comparison': value.toJson(),
@@ -65,12 +72,16 @@ class WeeklyReport {
   final String? dayExample;
   final String? noteContext;
   final String? emailSignature;
+  final int periodDays;
 }
 
 class WeekComparison {
   const WeekComparison(this.shortDays, this.longDays, this.rows);
 
-  static WeekComparison? fromJson(Map<String, dynamic> json) {
+  static WeekComparison? fromJson(
+    Map<String, dynamic> json, {
+    int periodDays = 7,
+  }) {
     final short = json['short_days'];
     final long = json['long_days'];
     final metrics = json['metrics'];
@@ -78,7 +89,7 @@ class WeekComparison {
         long is! int ||
         short < 2 ||
         long < 2 ||
-        short + long > 7 ||
+        short + long > periodDays ||
         metrics is! List) {
       return null;
     }
@@ -138,7 +149,11 @@ class WeeklyReportSections extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _ReportSection(
-          title: 'Главное за неделю',
+          title: switch (report.periodDays) {
+            1 => 'Главное за день',
+            30 => 'Главное за 30 дней',
+            _ => 'Главное за неделю',
+          },
           children: [
             Text(report.headline, style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
@@ -173,7 +188,9 @@ class WeeklyReportSections extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         _ReportSection(
-          title: 'Что попробовать на следующей неделе',
+          title: report.periodDays == 7
+              ? 'Что попробовать на следующей неделе'
+              : 'Что попробовать дальше',
           children: [
             for (var i = 0; i < report.recommendations.length; i++) ...[
               if (i > 0) const SizedBox(height: 12),
@@ -207,7 +224,11 @@ class WeeklyReportSections extends StatelessWidget {
             child: ExpansionTile(
               key: const PageStorageKey('insights-week-detail'),
               title: const Text('Почему такой вывод?'),
-              subtitle: const Text('Пример дня и контекст'),
+              subtitle: Text(
+                report.periodDays == 7
+                    ? 'Пример дня и контекст'
+                    : 'Данные за выбранный период',
+              ),
               shape: const Border(),
               collapsedShape: const Border(),
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),

@@ -76,6 +76,116 @@ void main() {
     },
   );
 
+  testWidgets('selects a calendar day and analyzes 30 local days separately', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(375, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final now = DateTime(2027, 1, 2);
+    final selected = DateTime(2027, 1, 1);
+    final calls = <Map<String, Object?>>[];
+    final cache = MemoryWeeklyReportCache();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(testSettings(now)),
+          ),
+          weeklyReportCacheProvider.overrideWithValue(cache),
+          dashboardCheckinsProvider.overrideWith(
+            (ref) => Stream.value([
+              checkin(DateTime(2026, 12, 3)),
+              checkin(DateTime(2026, 12, 4)),
+              checkin(DateTime(2026, 12, 12)),
+              checkin(now),
+              checkin(DateTime(2027, 1, 3)),
+            ]),
+          ),
+          insightsDayCheckinProvider.overrideWith(
+            (ref, day) => Stream.value(
+              day == toDateKey(selected) ? [checkin(selected)] : [],
+            ),
+          ),
+          insightsSleepProvider.overrideWith(
+            (ref, _) => Stream.value([night(DateTime(2027, 1, 2, 8), 480)]),
+          ),
+          periodAnalyzerProvider.overrideWith(
+            (ref, length) => (data) async {
+              calls.add(data);
+              return WeeklyReport(
+                headline: length == 1
+                    ? 'Отчёт выбранного дня'
+                    : 'Отчёт за месяц',
+                recommendations: const ['Отмечайте сон.'],
+                modelUsed: true,
+                periodDays: length,
+              );
+            },
+          ),
+        ],
+        child: MaterialApp(
+          theme: lightTheme,
+          locale: const Locale('ru'),
+          supportedLocales: const [Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: InsightsScreen(today: now),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('27.12.2026 – 02.01.2027'), findsOneWidget);
+    await tester.tap(find.text('Последние 30 дней'));
+    await tester.pumpAndSettle();
+    expect(find.text('04.12.2026 – 02.01.2027'), findsOneWidget);
+    expect(find.textContaining('Дней с записями — 3 из 30'), findsOneWidget);
+    expect(find.textContaining('Сон и оценки — в 1 из 30 дней'), findsOneWidget);
+    expect(find.textContaining('Чек-ины — 3 из 30'), findsOneWidget);
+    expect(calls, isEmpty);
+    await tester.scrollUntilVisible(
+      find.text('Проанализировать').hitTestable(),
+      100,
+    );
+    await tester.tap(find.text('Проанализировать'));
+    await tester.pumpAndSettle();
+    final month = calls.single['days'] as List;
+    expect(month, hasLength(30));
+    expect(month[0], containsPair('energy', 5));
+    expect(month[1], {'day': 2});
+    expect(month.last, containsPair('energy', 5));
+    expect(
+      month.where((row) => (row as Map).containsKey('note')),
+      hasLength(3),
+    );
+    expect(find.text('Отчёт за месяц'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Выбрать день').hitTestable(),
+      -100,
+    );
+    await tester.tap(find.text('Выбрать день'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1').first);
+    await tester.tap(find.text('Выбрать'));
+    await tester.pumpAndSettle();
+    expect(find.text('01.01.2027'), findsOneWidget);
+    expect(find.text('Итоги дня'), findsOneWidget);
+    expect(find.text('Отчёт за месяц'), findsNothing);
+    expect(calls, hasLength(1));
+    expect(find.textContaining('Для сравнения нужно'), findsNothing);
+    await tester.tap(find.text('Проанализировать'));
+    await tester.pumpAndSettle();
+    final day = calls.last['days'] as List;
+    expect(day, hasLength(1));
+    expect(day.single, containsPair('note', 'hidden check-in note'));
+    expect(find.text('Отчёт выбранного дня'), findsOneWidget);
+    await tester.tap(find.text('Сохранённые отчёты'));
+    await tester.pumpAndSettle();
+    expect(find.text('01.01.2027'), findsOneWidget);
+    expect(find.text('04.12.2026 – 02.01.2027'), findsWidgets);
+    expect(calls, hasLength(2));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'shows sleep and ratings in one report and analyzes only on tap',
     (tester) async {

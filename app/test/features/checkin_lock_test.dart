@@ -128,7 +128,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text(formatLongDate(created)));
+    final entryDate = find.text(formatLongDate(created));
+    await tester.scrollUntilVisible(entryDate.hitTestable(), 100);
+    await tester.tap(entryDate);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Открыть чек-ин'), 100);
     await tester.pumpAndSettle();

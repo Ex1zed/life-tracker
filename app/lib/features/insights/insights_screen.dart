@@ -24,10 +24,22 @@ class InsightsScreen extends ConsumerStatefulWidget {
   ConsumerState<InsightsScreen> createState() => _InsightsScreenState();
 }
 
+enum _Period {
+  day('Выбрать день', 1),
+  week('Последние 7 дней', 7),
+  month('Последние 30 дней', 30),
+  previousWeek('Предыдущие 7 дней', 7);
+
+  const _Period(this.label, this.length);
+  final String label;
+  final int length;
+}
+
 class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   late DateTime _today;
   Timer? _midnight;
-  bool _previous = false;
+  _Period _period = _Period.week;
+  DateTime? _selectedDay;
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -68,16 +80,40 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     super.dispose();
   }
 
+  Future<void> _selectDay() async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _selectedDay ?? _today,
+      firstDate: DateTime(2000),
+      lastDate: _today,
+      helpText: 'Выберите день',
+      cancelText: 'Отмена',
+      confirmText: 'Выбрать',
+    );
+    if (!mounted || date == null) return;
+    setState(() {
+      _selectedDay = date;
+      _period = _Period.day;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final end = DateTime(
-      _today.year,
-      _today.month,
-      _today.day - (_previous ? 7 : 0),
-    );
-    final start = toDateKey(weekStart(end));
+    final end = switch (_period) {
+      _Period.day => _selectedDay ?? _today,
+      _Period.previousWeek => DateTime(
+        _today.year,
+        _today.month,
+        _today.day - 7,
+      ),
+      _ => _today,
+    };
+    final start = toDateKey(insightStart(end, _period.length));
     final sleepProvider = insightsSleepProvider(start);
-    final checkins = ref.watch(dashboardCheckinsProvider);
+    final checkinsProvider = _period == _Period.day
+        ? insightsDayCheckinProvider(start)
+        : dashboardCheckinsProvider;
+    final checkins = ref.watch(checkinsProvider);
     final sleep = ref.watch(sleepProvider);
     final scores = checkins.value;
     final nights = sleep.value;
@@ -95,22 +131,23 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
               ),
             ),
             const SizedBox(height: 4),
-            SegmentedButton<bool>(
-              expandedInsets: EdgeInsets.zero,
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: false,
-                  label: Text('Последние 7 дней', textAlign: TextAlign.center),
-                ),
-                ButtonSegment(
-                  value: true,
-                  label: Text('Предыдущие 7 дней', textAlign: TextAlign.center),
-                ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final period in _Period.values)
+                  ChoiceChip(
+                    label: Text(period.label),
+                    selected: _period == period,
+                    onSelected: (_) {
+                      if (period == _Period.day) {
+                        unawaited(_selectDay());
+                      } else {
+                        setState(() => _period = period);
+                      }
+                    },
+                  ),
               ],
-              selected: {_previous},
-              onSelectionChanged: (selection) =>
-                  setState(() => _previous = selection.single),
             ),
             const SizedBox(height: 8),
             Text(
@@ -133,10 +170,10 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Не удалось загрузить записи недели.'),
+                  const Text('Не удалось загрузить записи.'),
                   TextButton(
                     onPressed: () {
-                      ref.invalidate(dashboardCheckinsProvider);
+                      ref.invalidate(checkinsProvider);
                       ref.invalidate(sleepProvider);
                     },
                     child: const Text('Повторить'),
@@ -146,7 +183,9 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
             else if (scores == null || nights == null)
               const Center(child: CircularProgressIndicator())
             else
-              _WeekReport(days: buildInsightWeek(end, scores, nights)),
+              _PeriodReport(
+                days: buildInsightPeriod(end, _period.length, scores, nights),
+              ),
           ],
         ),
       ),
@@ -154,8 +193,8 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   }
 }
 
-class _WeekReport extends ConsumerWidget {
-  const _WeekReport({required this.days});
+class _PeriodReport extends ConsumerWidget {
+  const _PeriodReport({required this.days});
   final List<InsightDay> days;
 
   @override
@@ -173,8 +212,18 @@ class _WeekReport extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Итоги недели', style: theme.textTheme.titleLarge),
+        Text(switch (periodLength) {
+          1 => 'Итоги дня',
+          30 => 'Итоги за 30 дней',
+          _ => 'Итоги недели',
+        }, style: theme.textTheme.titleLarge),
         const SizedBox(height: 6),
+        if (periodLength == 30)
+          Text(
+            'Дней с записями — ${recorded.length} из 30. '
+            'Сон и оценки — в ${paired.length} из 30 дней.',
+            style: TextStyle(color: colors.muted),
+          ),
         Text(
           'Чек-ины — $checkins из $periodLength · Ночи — $nights из $periodLength · '
           'Сон и чек-ин в один день — ${paired.length} из $periodLength',
@@ -193,7 +242,7 @@ class _WeekReport extends ConsumerWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (below < 2 || met < 2) ...[
+                    if (periodLength > 1 && (below < 2 || met < 2)) ...[
                       Text(
                         'Пары при цели ${formatSleepGoal(goal)} — $below в группе «меньше цели» '
                         'и $met в группе «цель достигнута». Для сравнения нужно хотя бы по две пары в каждой группе.',
@@ -212,7 +261,10 @@ class _WeekReport extends ConsumerWidget {
               ),
             ),
         const SizedBox(height: 20),
-        Text('День за днём', style: theme.textTheme.titleLarge),
+        Text(
+          periodLength == 1 ? 'Записи' : 'День за днём',
+          style: theme.textTheme.titleLarge,
+        ),
         const SizedBox(height: 4),
         Text(
           'Сон показан в день пробуждения. Нажмите на день, чтобы открыть детали.',
