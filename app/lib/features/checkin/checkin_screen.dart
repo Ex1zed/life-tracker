@@ -314,7 +314,7 @@ class _CheckinScreenState extends ConsumerState<CheckinScreen> {
                           textCapitalization: TextCapitalization.sentences,
                           decoration: const InputDecoration(
                             labelText: 'Заметка',
-                            hintText: 'Пара слов о дне…',
+                            hintText: 'Как прошёл день?',
                           ),
                         ),
                       ),
@@ -322,7 +322,9 @@ class _CheckinScreenState extends ConsumerState<CheckinScreen> {
                         const SizedBox(width: 10),
                         FilledButton(
                           onPressed: canEdit ? _save : null,
-                          child: Text(_saved != null ? 'Обновить' : 'Готово'),
+                          child: Text(
+                            _saved != null ? 'Обновить' : 'Сохранить',
+                          ),
                         ),
                       ],
                     ],

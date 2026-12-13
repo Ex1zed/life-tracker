@@ -226,12 +226,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   leading: const Icon(Icons.person_outline),
                   title: Text(
                     email.when(
-                      data: (value) => value ?? 'Почта не указана',
+                      data: (value) => value ?? 'Почта не подтверждена',
                       error: (_, _) => 'Нет связи с сервером',
                       loading: () => 'Загрузка…',
                     ),
                   ),
-                  subtitle: const Text('Вход по почте'),
                 ),
               ),
               const _SectionHeader('Оформление'),

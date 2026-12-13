@@ -409,48 +409,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 }
 
-/// App logo: three bars in the colors of the three scores.
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key, this.size = 64});
 
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    final unit = size / 64; // proportions are drawn for a 64 px mark
-
-    Widget bar(double height, Color color) => Container(
-      width: 8 * unit,
-      height: height * unit,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(4 * unit),
-      ),
-    );
-
-    return Container(
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(size * 0.215),
+    child: Image.asset(
+      'assets/life-tracker-mark.png',
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(18 * unit),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          bar(20, colors.mood),
-          SizedBox(width: 5 * unit),
-          bar(32, colors.energy),
-          SizedBox(width: 5 * unit),
-          bar(26, colors.productivity),
-          // Lifts the bars off the bottom edge.
-          SizedBox(height: 46 * unit),
-        ],
-      ),
-    );
-  }
+      excludeFromSemantics: true,
+    ),
+  );
 }
 
 class _StepTitle extends StatelessWidget {

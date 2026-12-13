@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1024" height="1024">
+  <title>Life Tracker — Семь дней</title>
+  <rect width="1000" height="1000" fill="#F8DDAF"/>
+  <rect x="175" y="550" width="63" height="180" rx="31" fill="#C17640"/>
+  <rect x="277" y="470" width="63" height="260" rx="31" fill="#9F522D"/>
+  <rect x="379" y="360" width="63" height="370" rx="31" fill="#C17640"/>
+  <rect x="481" y="500" width="63" height="230" rx="31" fill="#9F522D"/>
+  <rect x="583" y="300" width="63" height="430" rx="31" fill="#C17640"/>
+  <rect x="685" y="400" width="63" height="330" rx="31" fill="#9F522D"/>
+  <rect x="787" y="250" width="63" height="480" rx="31" fill="#773F24"/>
+</svg>

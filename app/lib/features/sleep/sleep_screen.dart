@@ -20,7 +20,6 @@ class SleepScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final entries = ref.watch(sleepEntriesProvider);
-    final colors = AppColors.of(context);
 
     return Scaffold(
       body: SafeArea(
@@ -35,11 +34,6 @@ class SleepScreen extends ConsumerWidget {
                 fontWeight: FontWeight.w700,
                 letterSpacing: -0.4,
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Время сна и оценка качества',
-              style: TextStyle(fontSize: 14, color: colors.muted),
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
@@ -198,8 +192,8 @@ class _SleepEntryCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               entry.source == SleepSource.health
-                  ? 'Источник: Apple Health'
-                  : 'Источник: добавлено вручную',
+                  ? 'Apple Health'
+                  : 'Добавлено вручную',
               style: TextStyle(fontSize: 12, color: colors.muted),
             ),
             const SizedBox(height: 12),

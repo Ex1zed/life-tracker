@@ -39,7 +39,7 @@ class _AccountMailScreenState extends ConsumerState<AccountMailScreen> {
     if (_busy) return;
     final username = _username.text.trim();
     if (widget.recover && !RegExp(r'^[a-zA-Z0-9_]{3,32}$').hasMatch(username)) {
-      setState(() => _error = 'Введи ник аккаунта.');
+      setState(() => _error = 'Введите логин.');
       return;
     }
     if (!request &&
@@ -47,8 +47,8 @@ class _AccountMailScreenState extends ConsumerState<AccountMailScreen> {
             widget.recover && _password.text.length < 12)) {
       setState(
         () => _error = widget.recover
-            ? 'Введи 8 цифр и новый пароль (не менее 12 символов).'
-            : 'Введи 8 цифр из письма.',
+            ? 'Введите код из 8 цифр и пароль длиной от 12 символов.'
+            : 'Введите код из 8 цифр.',
       );
       return;
     }
@@ -76,7 +76,7 @@ class _AccountMailScreenState extends ConsumerState<AccountMailScreen> {
           SnackBar(
             content: Text(
               widget.recover
-                  ? 'Пароль изменён. Войди с новым паролем.'
+                  ? 'Пароль изменён. Войдите с новым паролем.'
                   : 'Почта подтверждена.',
             ),
           ),
@@ -88,11 +88,11 @@ class _AccountMailScreenState extends ConsumerState<AccountMailScreen> {
       setState(
         () => _error = switch (error.error) {
           AuthError.invalidCode => 'Код неверный или устарел.',
-          AuthError.tooManyRequests => 'Подожди минуту перед повтором.',
+          AuthError.tooManyRequests => 'Попробуйте через минуту.',
           AuthError.usernameTaken =>
             'Эту почту нельзя подтвердить для этого аккаунта.',
-          AuthError.network => 'Нет защищённого соединения с сервером.',
-          _ => 'Не удалось выполнить запрос. Попробуй позже.',
+          AuthError.network => 'Не удалось подключиться к серверу.',
+          _ => 'Не удалось выполнить запрос. Попробуйте позже.',
         },
       );
     } finally {
@@ -114,12 +114,12 @@ class _AccountMailScreenState extends ConsumerState<AccountMailScreen> {
             TextField(
               controller: _username,
               enabled: !_requested && !_busy,
-              decoration: const InputDecoration(labelText: 'Ник'),
+              decoration: const InputDecoration(labelText: 'Логин'),
             ),
           const SizedBox(height: 12),
           Text(
             recover
-                ? 'Код придёт на подтверждённую почту, если восстановление настроено.'
+                ? 'Если почта подтверждена, на неё придёт код.'
                 : 'Код придёт на почту, указанную при регистрации.',
           ),
           const SizedBox(height: 16),
@@ -157,7 +157,7 @@ class _AccountMailScreenState extends ConsumerState<AccountMailScreen> {
             onPressed: _busy ? null : () => _submit(request: !_requested),
             child: Text(
               _busy
-                  ? 'Подожди…'
+                  ? 'Обрабатываем запрос…'
                   : !_requested
                   ? 'Получить код'
                   : recover

@@ -54,7 +54,7 @@ def _send(db, account, purpose, email):
     try:
         send_account_email(
             email, f"Life Tracker: {operation}",
-            f"Код: {code}\n\nКод действует 10 минут. Если вы его не запрашивали, проигнорируйте письмо.",
+            f"Код: {code}\n\nКод действует 10 минут. Если вы не запрашивали код, ничего делать не нужно.",
         )
         db.commit()
     except EmailDeliveryError:
