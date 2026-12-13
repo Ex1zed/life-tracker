@@ -25,8 +25,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _codeController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
-  bool _passwordMode = false;
-  bool _register = false;
+  final _repeatPasswordController = TextEditingController();
+  bool _passwordMode = true;
+  bool _register = true;
   bool _codeSent = false;
   bool _busy = false;
   String? _error;
@@ -39,7 +40,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _requestCode() async {
     if (!_email.contains('@')) {
-      setState(() => _error = 'Введи почту, например you@example.com');
+      setState(() => _error = 'Введите адрес почты, например you@example.com.');
       return;
     }
     await _run(() async {
@@ -47,7 +48,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (!mounted) return;
       setState(() => _codeSent = true);
       _startResendCountdown();
-    }, tooManyMessage: 'Подожди минуту перед новым запросом кода');
+    }, tooManyMessage: 'Новый код можно запросить через минуту.');
   }
 
   Future<void> _verifyCode() async {
@@ -59,7 +60,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     // On success the auth gate replaces this screen with the app.
     await _run(
       () => ref.read(authControllerProvider.notifier).verifyCode(_email, code),
-      tooManyMessage: 'Слишком много попыток — запроси новый код',
+      tooManyMessage: 'Слишком много попыток. Запросите новый код.',
     );
   }
 
@@ -92,11 +93,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         _error = switch (e.error) {
           AuthError.invalidCode => 'Неверный или просроченный код',
           AuthError.tooManyRequests => tooManyMessage,
-          AuthError.network => 'Нет связи с сервером. Проверь интернет',
-          AuthError.invalidCredentials => 'Неверный ник или пароль',
-          AuthError.usernameTaken => 'Этот ник уже занят',
-          AuthError.invalidForm => 'Проверь ник, пароль и почту',
-          AuthError.unknown => 'Что-то пошло не так. Попробуй ещё раз',
+          AuthError.network => 'Нет связи с сервером. Проверьте подключение.',
+          AuthError.invalidCredentials => 'Неверный логин или пароль.',
+          AuthError.usernameTaken => 'Этот логин уже занят.',
+          AuthError.invalidForm => 'Проверьте логин, пароль и почту.',
+          AuthError.unknown =>
+            'Не удалось выполнить запрос. Попробуйте ещё раз.',
         };
       });
     } finally {
@@ -118,14 +120,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _emailController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _repeatPasswordController.dispose();
     _codeController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-
     return Scaffold(
       body: SafeArea(
         child: ListView(
@@ -141,12 +142,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 letterSpacing: -0.5,
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Сон, настроение и энергия — в одном месте.',
-              style: TextStyle(fontSize: 16, color: colors.muted),
-            ),
-            const SizedBox(height: 40),
+            const SizedBox(height: 24),
             // Fades between the two steps instead of jumping.
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 250),
@@ -165,6 +161,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() {
       _error = null;
       _passwordController.clear();
+      _repeatPasswordController.clear();
       _codeController.clear();
       _codeSent = false;
       _passwordMode = password;
@@ -178,17 +175,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final password = _passwordController.text;
     if (!RegExp(r'^[a-zA-Z0-9_]{3,32}$').hasMatch(username)) {
       setState(
-        () => _error = 'Ник: 3–32 латинские буквы, цифры или подчёркивания',
+        () => _error = 'Используйте в логине от 3 до 32 латинских букв, цифр или знаков подчёркивания.',
       );
       return;
     }
-    if (password.isEmpty ||
-        (_register && (password.length < 12 || !_email.contains('@')))) {
+    if (_register && !_email.contains('@')) {
+      setState(() => _error = 'Введите адрес электронной почты.');
+      return;
+    }
+    if (password.isEmpty || (_register && password.length < 12)) {
       setState(
         () => _error = _register
-            ? 'Укажи почту и пароль не короче 12 символов'
-            : 'Введи пароль',
+            ? 'Пароль должен содержать не менее 12 символов.'
+            : 'Введите пароль.',
       );
+      return;
+    }
+    if (_register && password != _repeatPasswordController.text) {
+      setState(() => _error = 'Пароли не совпадают.');
       return;
     }
     await _run(() async {
@@ -198,7 +202,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       } else {
         await auth.signInWithPassword(username, password);
       }
-    }, tooManyMessage: 'Слишком много попыток. Попробуй через минуту.');
+    }, tooManyMessage: 'Слишком много попыток. Попробуйте через минуту.');
   }
 
   Widget _passwordStep() => AutofillGroup(
@@ -206,16 +210,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _StepTitle(_register ? 'Создать аккаунт' : 'Вход по нику'),
+        _StepTitle(_register ? 'Создать аккаунт' : 'Вход'),
         const SizedBox(height: 16),
-        TextField(
-          controller: _usernameController,
-          enabled: !_busy,
-          autocorrect: false,
-          autofillHints: const [AutofillHints.username],
-          decoration: const InputDecoration(labelText: 'Ник'),
-        ),
-        const SizedBox(height: 12),
         if (_register) ...[
           TextField(
             controller: _emailController,
@@ -227,6 +223,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           const SizedBox(height: 12),
         ],
         TextField(
+          controller: _usernameController,
+          enabled: !_busy,
+          autocorrect: false,
+          autofillHints: const [AutofillHints.username],
+          decoration: const InputDecoration(labelText: 'Логин'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
           controller: _passwordController,
           enabled: !_busy,
           obscureText: true,
@@ -235,9 +239,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           autofillHints: [
             _register ? AutofillHints.newPassword : AutofillHints.password,
           ],
-          onSubmitted: (_) => _submitPassword(),
+          textInputAction: _register
+              ? TextInputAction.next
+              : TextInputAction.done,
+          onSubmitted: _register ? null : (_) => _submitPassword(),
           decoration: const InputDecoration(labelText: 'Пароль'),
         ),
+        if (_register) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _repeatPasswordController,
+            enabled: !_busy,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submitPassword(),
+            decoration: const InputDecoration(labelText: 'Повторите пароль'),
+          ),
+        ],
         if (_error != null) _ErrorBox(_error!),
         const SizedBox(height: 16),
         _PrimaryButton(
@@ -249,44 +269,43 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           onPressed: _busy
               ? null
               : () => _switchMode(password: true, register: !_register),
-          child: Text(_register ? 'Уже есть аккаунт' : 'Создать аккаунт'),
+          child: Text(
+            _register ? 'Уже есть аккаунт? Войти' : 'Создать аккаунт',
+          ),
         ),
         if (!_register)
-          TextButton(
-            onPressed: _busy
-                ? null
-                : () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => AccountMailScreen(
-                        recover: true,
-                        initialUsername: _usernameController.text.trim(),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => AccountMailScreen(
+                          recover: true,
+                          initialUsername: _usernameController.text.trim(),
+                        ),
                       ),
                     ),
-                  ),
-            child: const Text('Забыл пароль?'),
+              child: const Text('Забыли пароль?'),
+            ),
           ),
-        TextButton(
-          onPressed: _busy ? null : () => _switchMode(password: false),
-          child: const Text('Войти по коду из письма'),
-        ),
+        if (!_register)
+          TextButton(
+            onPressed: _busy ? null : () => _switchMode(password: false),
+            child: const Text('Войти по коду из письма'),
+          ),
       ],
     ),
   );
 
   Widget _emailStep() {
-    final colors = AppColors.of(context);
-
     return Column(
       key: const ValueKey('email-step'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _StepTitle('Вход по почте'),
-        const SizedBox(height: 6),
-        Text(
-          'Пришлём код — пароль не нужен.',
-          style: TextStyle(fontSize: 15, color: colors.muted),
-        ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
         TextField(
           controller: _emailController,
           enabled: !_busy,
@@ -306,7 +325,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ),
         TextButton(
           onPressed: _busy ? null : () => _switchMode(password: true),
-          child: const Text('Войти по нику и паролю'),
+          child: const Text('Войти с паролем'),
         ),
         TextButton(
           onPressed: _busy
@@ -326,11 +345,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       key: const ValueKey('code-step'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _StepTitle('Введи код'),
+        const _StepTitle('Введите код'),
         const SizedBox(height: 6),
         Text.rich(
           TextSpan(
-            text: 'Отправили 6 цифр на ',
+            text: 'Код отправлен на ',
             children: [
               TextSpan(
                 text: _email,
@@ -379,7 +398,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               onPressed: _busy || _resendIn > 0 ? null : _requestCode,
               child: Text(
                 _resendIn > 0
-                    ? 'Ещё раз через $_resendIn с'
+                    ? 'Новый код через $_resendIn с'
                     : 'Отправить ещё раз',
               ),
             ),

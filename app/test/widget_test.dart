@@ -1,5 +1,5 @@
 import 'package:drift/native.dart';
-import 'package:flutter/widgets.dart' show Scrollable, SizedBox;
+import 'package:flutter/widgets.dart' show Scrollable, Size, SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_tracker/data/local/app_database.dart';
@@ -18,6 +18,7 @@ import 'package:life_tracker/features/insights/insight_week.dart';
 import 'package:life_tracker/features/settings/settings_providers.dart';
 import 'package:life_tracker/features/sleep/sleep_providers.dart';
 import 'package:life_tracker/main.dart';
+import 'package:material_ui/material_ui.dart' show TextField;
 
 class _NoCheckinStream extends CheckinRepository {
   _NoCheckinStream(super.db);
@@ -101,16 +102,30 @@ void main() {
   testWidgets('registration and password sign-in expose different fields', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Создать аккаунт'));
-    await tester.pumpAndSettle();
-    expect(find.text('Ник'), findsOneWidget);
+    expect(find.text('Создать аккаунт'), findsOneWidget);
+    expect(find.text('Логин'), findsOneWidget);
     expect(find.text('Почта'), findsOneWidget);
     expect(find.text('Пароль'), findsOneWidget);
-    await tester.tap(find.text('Уже есть аккаунт'));
+    expect(find.text('Повторите пароль'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(0), 'test@example.org');
+    await tester.enterText(find.byType(TextField).at(1), 'test_user');
+    await tester.enterText(find.byType(TextField).at(2), 'long-test-password');
+    await tester.enterText(find.byType(TextField).at(3), 'different-password');
+    final register = find.text('Зарегистрироваться');
+    await tester.ensureVisible(register);
+    await tester.tap(register);
     await tester.pumpAndSettle();
-    expect(find.text('Вход по нику'), findsOneWidget);
+    expect(find.text('Пароли не совпадают.'), findsOneWidget);
+    final login = find.text('Уже есть аккаунт? Войти');
+    await tester.ensureVisible(login);
+    await tester.tap(login);
+    await tester.pumpAndSettle();
+    expect(find.text('Вход'), findsOneWidget);
+    expect(find.text('Забыли пароль?'), findsOneWidget);
     expect(find.text('Почта'), findsNothing);
     expect(find.text('Пароль'), findsOneWidget);
   });
@@ -185,25 +200,33 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('signed-out user sees the login screen', (tester) async {
+  testWidgets('signed-out user sees registration first', (tester) async {
     await tester.pumpWidget(app());
     await tester.pump();
 
-    expect(find.text('Вход по почте'), findsOneWidget);
-    expect(find.text('Получить код'), findsOneWidget);
+    expect(find.text('Создать аккаунт'), findsOneWidget);
+    expect(find.text('Получить код'), findsNothing);
     expect(find.text('Сон'), findsNothing);
   });
 
   testWidgets('login asks for an email before calling the server', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(app());
     await tester.pump();
 
+    final login = find.text('Уже есть аккаунт? Войти');
+    await tester.ensureVisible(login);
+    await tester.tap(login);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Войти по коду из письма'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Получить код'));
     await tester.pump();
 
-    expect(find.textContaining('Введи почту'), findsOneWidget);
-    expect(find.text('Введи код'), findsNothing); // still on the first step
+    expect(find.textContaining('Введите адрес почты'), findsOneWidget);
+    expect(find.text('Введите код'), findsNothing); // still on the first step
   });
 }
