@@ -1,23 +1,8 @@
-import pytest
-from app.db import get_db
-from app.main import app
 from app.models import PasswordAccount
 from sqlalchemy import select
 
 BASE = "/api/v1/auth/password"
 PASSWORD = "very-long-test-phrase"
-
-
-@pytest.fixture
-def password_client(client, db_session):
-    def session():
-        db_session.rollback()
-        try:
-            yield db_session
-        finally:
-            db_session.rollback()
-    app.dependency_overrides[get_db] = session
-    return client
 
 
 def register(client, address="new@example.com"):

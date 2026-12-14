@@ -42,6 +42,18 @@ def client(db_session, monkeypatch):
 
 
 @pytest.fixture
+def password_client(client, db_session):
+    def session():
+        db_session.rollback()
+        try:
+            yield db_session
+        finally:
+            db_session.rollback()
+    app.dependency_overrides[get_db] = session
+    return client
+
+
+@pytest.fixture
 def user(db_session):
     """A user who already exists in the database."""
     user = User(email="egor@gmail.com")
