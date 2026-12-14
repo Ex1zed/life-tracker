@@ -122,7 +122,10 @@ void main() {
       'insights_weekly_report_v1',
       jsonEncode(legacy.toJson()),
     );
-    expect(await cache.save(saved, owner: 'user-a'), isTrue);
+    await db.writeSyncValue(
+      AppDatabase.reportArchiveKey,
+      jsonEncode([saved.toJson()]),
+    );
     expect(await cache.watchArchive().first, hasLength(2));
   }
 
@@ -169,17 +172,41 @@ void main() {
     expect(await LocalWeeklyReportCache(db).watchArchive().first, isEmpty);
   });
 
-  test('sign-out removes the local report archive', () async {
-    await signIn();
-    await addArchivedReports();
+  test(
+    'sign-out migrates the old archive and restores it only for its owner',
+    () async {
+      await signIn();
+      await addArchivedReports();
 
-    await container.read(authControllerProvider.notifier).signOut();
+      await container.read(authControllerProvider.notifier).signOut();
 
-    expect(await db.readSyncValue('insights_weekly_report_v1'), isNull);
-    expect(await db.readSyncValue('insights_weekly_reports_v2'), isNull);
-    // Sign back in as the same owner to rule out merely hiding the archive.
+      expect(await db.readSyncValue('insights_weekly_report_v1'), isNull);
+      expect(await db.readSyncValue('insights_weekly_reports_v2'), isNull);
+      final cache = LocalWeeklyReportCache(db);
+      expect(await cache.watchArchive().first, isEmpty);
+
+      userId = 'user-b';
+      await signIn();
+      expect(await cache.watchArchive().first, isEmpty);
+      await container.read(authControllerProvider.notifier).signOut();
+
+      userId = 'user-a';
+      await signIn();
+      expect(
+        (await cache.watchArchive().first).map((report) => report.fingerprint),
+        ['new', 'old'],
+      );
+    },
+  );
+
+  test('an unowned old archive is never assigned to a new login', () async {
+    await db.writeSyncValue(AppDatabase.reportArchiveKey, '[]');
     await signIn();
-    expect(await LocalWeeklyReportCache(db).watchArchive().first, isEmpty);
+    expect(await db.readSyncValue(AppDatabase.reportArchiveKey), isNull);
+    expect(
+      await db.readSyncValue('${AppDatabase.reportsPrefix}user-a'),
+      isNull,
+    );
   });
 
   test('if /me fails right after the code, no token is kept', () async {

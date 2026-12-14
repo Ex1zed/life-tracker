@@ -1,12 +1,12 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/dates.dart';
 import '../../data/local/app_database.dart';
 import '../../data/providers.dart';
-import '../auth/auth_controller.dart';
 import 'insight_week.dart';
 import 'weekly_report.dart';
 
@@ -120,8 +120,6 @@ class LocalWeeklyReportCache implements WeeklyReportCache {
   const LocalWeeklyReportCache(this._db);
 
   final AppDatabase _db;
-  static const _legacyKey = 'insights_weekly_report_v1';
-  static const _key = 'insights_weekly_reports_v2';
   static const _reportLimit = 14;
 
   SavedWeeklyReport? _decodeReport(Object? json) {
@@ -150,62 +148,75 @@ class LocalWeeklyReportCache implements WeeklyReportCache {
         : <SavedWeeklyReport>[];
   }
 
-  Future<List<SavedWeeklyReport>> _readReports() async =>
-      _decodeReports(await _db.readSyncValue(_key));
+  // Read only the active owner's rows in the same SQLite snapshot as the
+  // owner marker. Old keys can still exist in a session restored after upgrade.
+  Selectable<QueryRow> _activeArchive() => _db.customSelect(
+    """
+    SELECT coalesce(current_report.value, old_current.value) AS reports,
+           coalesce(legacy_report.value, old_legacy.value) AS legacy
+    FROM sync_state AS owner
+    LEFT JOIN sync_state AS current_report ON current_report.name = ? || owner.value
+    LEFT JOIN sync_state AS legacy_report ON legacy_report.name = ? || owner.value
+    LEFT JOIN sync_state AS old_current ON old_current.name = ?
+    LEFT JOIN sync_state AS old_legacy ON old_legacy.name = ?
+    WHERE owner.name = ?
+    """,
+    variables: const [
+      Variable(AppDatabase.reportsPrefix),
+      Variable(AppDatabase.legacyReportPrefix),
+      Variable(AppDatabase.reportArchiveKey),
+      Variable(AppDatabase.legacyReportKey),
+      Variable(AppDatabase.ownerKey),
+    ],
+    readsFrom: {_db.syncState},
+  );
+
+  List<SavedWeeklyReport> _archive(QueryRow? row) {
+    if (row == null) return [];
+    final reports = _decodeReports(row.readNullable<String>('reports'));
+    final legacy = _decodeReport(
+      _decodeJson(row.readNullable<String>('legacy')),
+    );
+    if (legacy != null &&
+        !reports.any(
+          (entry) => entry.start == legacy.start && entry.end == legacy.end,
+        )) {
+      reports.add(legacy);
+    }
+    return reports;
+  }
 
   @override
-  Stream<List<SavedWeeklyReport>> watchArchive() =>
-      (_db.select(_db.syncState)..where(
-            (row) => row.name.isIn([AuthController.ownerKey, _key, _legacyKey]),
-          ))
-          .watch()
-          .map((rows) {
-            // Read ownership and both cache formats in the same SQLite snapshot.
-            final values = {for (final row in rows) row.name: row.value};
-            if (values[AuthController.ownerKey] == null) return [];
-            final reports = _decodeReports(values[_key]);
-            final legacy = _decodeReport(_decodeJson(values[_legacyKey]));
-            if (legacy != null &&
-                !reports.any(
-                  (entry) =>
-                      entry.start == legacy.start && entry.end == legacy.end,
-                )) {
-              reports.add(legacy);
-            }
-            reports.sort((a, b) => b.end.compareTo(a.end));
-            return reports;
-          });
+  Stream<List<SavedWeeklyReport>> watchArchive() => _activeArchive()
+      .watchSingleOrNull()
+      .map((row) => _archive(row)..sort((a, b) => b.end.compareTo(a.end)));
 
   @override
   Future<SavedWeeklyReport?> read({
     required String start,
     required String end,
-  }) => _db.transaction(() async {
-    if (await readOwner() == null) return null;
-    for (final report in await _readReports()) {
-      if (report.start == start && report.end == end) return report;
-    }
-    // Keep the original entry available for its exact dates.
-    final legacy = _decodeReport(
-      _decodeJson(await _db.readSyncValue(_legacyKey)),
-    );
-    return legacy?.start == start && legacy?.end == end ? legacy : null;
-  });
+  }) async {
+    final reports = _archive(await _activeArchive().getSingleOrNull());
+    return reports
+        .where((report) => report.start == start && report.end == end)
+        .firstOrNull;
+  }
 
   @override
-  Future<String?> readOwner() => _db.readSyncValue(AuthController.ownerKey);
+  Future<String?> readOwner() => _db.readSyncValue(AppDatabase.ownerKey);
 
-  /// Local only. Auth's normal account reset also clears this database row.
-  /// Compare owners again after analysis so a late reply can't leak across accounts.
+  /// Compare owners again after analysis so a late reply cannot cross accounts.
   @override
   Future<bool> save(SavedWeeklyReport report, {required String? owner}) =>
       _db.transaction(() async {
         if (owner == null || owner != await readOwner()) return false;
-        final retained = (await _readReports()).where(
+        await _db.scopeReportArchive();
+        final key = '${AppDatabase.reportsPrefix}$owner';
+        final retained = _decodeReports(await _db.readSyncValue(key)).where(
           (entry) => entry.start != report.start || entry.end != report.end,
         );
         await _db.writeSyncValue(
-          _key,
+          key,
           jsonEncode([
             report.toJson(),
             for (final entry in retained.take(_reportLimit - 1)) entry.toJson(),

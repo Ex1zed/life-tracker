@@ -55,10 +55,44 @@ class AppDatabase extends _$AppDatabase {
         return checkins + sleep;
       });
 
-  /// Deletes every row in every table, e.g. when the user signs out.
+  static const ownerKey = 'owner_user_id';
+  static const reportArchiveKey = 'insights_weekly_reports_v2';
+  static const legacyReportKey = 'insights_weekly_report_v1';
+  static const reportArchivePrefix = 'insights.archive.';
+  static const reportsPrefix = '${reportArchivePrefix}v2.';
+  static const legacyReportPrefix = '${reportArchivePrefix}v1.';
+
+  /// Adopt old cache rows only for the owner recorded alongside them.
+  Future<void> scopeReportArchive() => transaction(() async {
+    final owner = await readSyncValue(ownerKey);
+    for (final (oldKey, prefix) in [
+      (reportArchiveKey, reportsPrefix),
+      (legacyReportKey, legacyReportPrefix),
+    ]) {
+      final value = await readSyncValue(oldKey);
+      if (value == null) continue;
+      if (owner != null && await readSyncValue('$prefix$owner') == null) {
+        await writeSyncValue('$prefix$owner', value);
+      }
+      await (delete(syncState)..where((row) => row.name.equals(oldKey))).go();
+    }
+  });
+
+  /// End the active account's session while retaining its private report cache.
+  Future<void> clearActiveAccountData() => transaction(() async {
+    await scopeReportArchive();
+    await delete(dailyCheckins).go();
+    await delete(sleepEntries).go();
+    await delete(settings).go();
+    await (delete(
+      syncState,
+    )..where((row) => row.name.like('$reportArchivePrefix%').not())).go();
+  });
+
+  /// Deletes all local data, including every account’s report archive.
   Future<void> clearAllData() => transaction(() async {
-        for (final table in allTables) {
-          await delete(table).go();
-        }
-      });
+    for (final table in allTables) {
+      await delete(table).go();
+    }
+  });
 }

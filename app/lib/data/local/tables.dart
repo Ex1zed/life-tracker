@@ -73,7 +73,7 @@ class Settings extends Table with SyncColumns {
 }
 
 /// Small key-value store for sync bookkeeping, e.g. the pull cursor.
-/// Lives in the database, so signing out (clearAllData) wipes it too.
+/// Also stores local report archives scoped to individual accounts.
 class SyncState extends Table {
   TextColumn get name => text()();
   TextColumn get value => text()();

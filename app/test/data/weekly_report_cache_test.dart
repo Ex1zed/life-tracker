@@ -9,7 +9,7 @@ import 'package:life_tracker/features/insights/weekly_report.dart';
 import 'package:life_tracker/features/insights/weekly_report_cache.dart';
 
 void main() {
-  test('legacy and separate reports survive reopening SQLite and are wiped at logout', () async {
+  test('reports survive reopening SQLite and switching accounts', () async {
     final dir = await Directory.systemTemp.createTemp('life_tracker_report_');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/tracker.sqlite');
@@ -94,12 +94,32 @@ void main() {
       expect(await read(recent), isNull);
       expect((await read(saved))?.fingerprint, 'test'); // Legacy fallback.
       expect(await reopened.watchArchive().first, hasLength(15));
-      await second.clearAllData();
+      await second.clearActiveAccountData();
       expect(await read(saved), isNull);
+      expect(await reopened.watchArchive().first, isEmpty);
+      expect(await reopened.save(saved, owner: 'owner-a'), isFalse);
       await second.writeSyncValue(AuthController.ownerKey, 'owner-b');
       expect(await reopened.watchArchive().first, isEmpty);
       expect(await reopened.save(saved, owner: 'owner-a'), isFalse);
       expect(await read(saved), isNull);
+
+      final bReport = SavedWeeklyReport(
+        start: saved.start,
+        end: saved.end,
+        fingerprint: 'owner-b',
+        report: saved.report,
+      );
+      expect(await reopened.save(bReport, owner: 'owner-b'), isTrue);
+      expect((await read(saved))?.fingerprint, 'owner-b');
+      await second.clearActiveAccountData();
+      await second.writeSyncValue(AuthController.ownerKey, 'owner-a');
+      expect((await read(saved))?.fingerprint, 'test');
+      expect(await reopened.watchArchive().first, hasLength(15));
+      expect(await reopened.save(bReport, owner: 'owner-b'), isFalse);
+
+      await second.clearAllData();
+      await second.writeSyncValue(AuthController.ownerKey, 'owner-a');
+      expect(await reopened.watchArchive().first, isEmpty);
     } finally {
       await second.close();
     }

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/local/app_database.dart';
 import '../../data/providers.dart';
 import '../../data/repositories/auth_repository.dart';
 
@@ -10,7 +11,7 @@ final authControllerProvider = AsyncNotifierProvider<AuthController, bool>(
 
 class AuthController extends AsyncNotifier<bool> {
   /// sync_state key: which account the local data belongs to.
-  static const ownerKey = 'owner_user_id';
+  static const ownerKey = AppDatabase.ownerKey;
 
   /// Runs at startup: signed in if a token is stored.
   /// Also starts listening for "token rejected" from the HTTP layer.
@@ -55,12 +56,11 @@ class AuthController extends AsyncNotifier<bool> {
     state = const AsyncData(true);
   }
 
-  /// Removes the token, wipes local data and reminders,
-  /// so the next user starts clean.
+  /// Removes the token, active records and reminders. Reports stay scoped to their owner.
   Future<void> signOut() async {
     await ref.read(authRepositoryProvider).signOut();
     await ref.read(reminderSchedulerProvider).cancelAll();
-    await ref.read(appDatabaseProvider).clearAllData();
+    await ref.read(appDatabaseProvider).clearActiveAccountData();
     state = const AsyncData(false);
   }
 
@@ -69,11 +69,15 @@ class AuthController extends AsyncNotifier<bool> {
   /// starts from a clean database.
   Future<void> _claimLocalData(String userId) async {
     final db = ref.read(appDatabaseProvider);
-    final owner = await db.readSyncValue(ownerKey);
-    if (owner != null && owner != userId) {
-      await db.clearAllData(); // also removes the old owner and sync cursor
-    }
-    await db.writeSyncValue(ownerKey, userId);
+    await db.transaction(() async {
+      final owner = await db.readSyncValue(ownerKey);
+      if (owner != null && owner != userId) {
+        await db.clearActiveAccountData(); // also removes the old sync cursor
+      } else {
+        await db.scopeReportArchive();
+      }
+      await db.writeSyncValue(ownerKey, userId);
+    });
   }
 
   /// Token rejected: back to the login screen, local data stays.
