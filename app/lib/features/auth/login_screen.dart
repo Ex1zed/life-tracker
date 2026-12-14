@@ -258,24 +258,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             decoration: const InputDecoration(labelText: 'Повторите пароль'),
           ),
         ],
-        if (_error != null) _ErrorBox(_error!),
-        const SizedBox(height: 16),
-        _PrimaryButton(
-          label: _register ? 'Зарегистрироваться' : 'Войти',
-          busy: _busy,
-          onPressed: _submitPassword,
-        ),
-        TextButton(
-          onPressed: _busy
-              ? null
-              : () => _switchMode(password: true, register: !_register),
-          child: Text(
-            _register ? 'Уже есть аккаунт? Войти' : 'Создать аккаунт',
-          ),
-        ),
         if (!_register)
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerEnd,
             child: TextButton(
               onPressed: _busy
                   ? null
@@ -290,11 +275,47 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               child: const Text('Забыли пароль?'),
             ),
           ),
-        if (!_register)
+        if (_error != null) _ErrorBox(_error!),
+        SizedBox(height: _register ? 16 : 4),
+        _PrimaryButton(
+          label: _register ? 'Зарегистрироваться' : 'Войти',
+          busy: _busy,
+          onPressed: _submitPassword,
+        ),
+        if (_register)
           TextButton(
+            onPressed: _busy ? null : () => _switchMode(password: true),
+            child: const Text('Уже есть аккаунт? Войти'),
+          )
+        else ...[
+          const SizedBox(height: 12),
+          OutlinedButton(
             onPressed: _busy ? null : () => _switchMode(password: false),
-            child: const Text('Войти по коду из письма'),
+            child: const Text(
+              'Войти по коду из письма',
+              textAlign: TextAlign.center,
+            ),
           ),
+          const SizedBox(height: 16),
+          const Divider(height: 1),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Нет аккаунта?',
+                style: TextStyle(color: AppColors.of(context).muted),
+              ),
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => _switchMode(password: true, register: true),
+                child: const Text('Создать аккаунт'),
+              ),
+            ],
+          ),
+        ],
       ],
     ),
   );

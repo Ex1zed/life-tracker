@@ -130,6 +130,51 @@ void main() {
     expect(find.text('Пароль'), findsOneWidget);
   });
 
+  testWidgets('password help, email sign-in and registration are ordered', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final loginLink = find.text('Уже есть аккаунт? Войти');
+    await tester.ensureVisible(loginLink);
+    await tester.tap(loginLink);
+    await tester.pumpAndSettle();
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    await tester.pumpAndSettle();
+
+    final recovery = find.text('Забыли пароль?');
+    final password = find.text('Пароль');
+    final login = find.text('Войти');
+    final emailLogin = find.text('Войти по коду из письма');
+    final register = find.text('Создать аккаунт');
+    expect(
+      tester.getTopLeft(password).dy,
+      lessThan(tester.getTopLeft(recovery).dy),
+    );
+    expect(
+      tester.getTopLeft(recovery).dy,
+      lessThan(tester.getTopLeft(login).dy),
+    );
+    expect(
+      tester.getTopLeft(login).dy,
+      lessThan(tester.getTopLeft(emailLogin).dy),
+    );
+    expect(
+      tester.getTopLeft(emailLogin).dy,
+      lessThan(tester.getTopLeft(register).dy),
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(recovery);
+    await tester.tap(recovery);
+    await tester.pumpAndSettle();
+    expect(find.text('Восстановление пароля'), findsOneWidget);
+  });
+
   testWidgets('signed-in user sees the four tabs', (tester) async {
     await tester.pumpWidget(app(token: 'test-token'));
     await tester.pump(); // let the gate read the token
